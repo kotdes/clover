@@ -373,7 +373,6 @@ dependencies = [
  "rustybuzz",
  "serde_json",
  "swash",
- "taffy",
  "toml 1.2.3+spec-1.1.0",
  "unicode-bidi",
  "unicode-general-category",
@@ -387,6 +386,7 @@ name = "clover-core"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "taffy",
 ]
 
 [[package]]
@@ -2746,7 +2746,6 @@ version = "0.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "31f7bd2d97198df05186f93a3a3c306845f40e8b3c22bf9279cdd7e5cf5fea7d"
 dependencies = [
- "serde",
  "slotmap",
  "smallvec",
 ]

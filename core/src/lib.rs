@@ -4,5 +4,6 @@ extern crate alloc;
 
 pub mod damage;
 pub mod drawlist;
+pub mod layout;
 pub mod raster;
 pub mod rgb565;

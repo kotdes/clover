@@ -6,3 +6,4 @@ license = "MIT"
 
 [dependencies]
 libm = "0.2"
+taffy = { version = "0.15.1", default-features = false, features = ["alloc", "taffy_tree", "flexbox", "grid"] }
