@@ -527,6 +527,8 @@ int clover_device_frame(CloverDevice* device, double dt, uint16_t* frame, Clover
         return -1;
     }
     if (lua_isnil(L, -1)) return 0;
+    const int64_t scripted = now();
+    if (!frame && device->config.acquire) frame = device->config.acquire();
     const int64_t drawing = now();
     size_t length = 0;
     const void* list = lua_tobuffer(L, -1, &length);
@@ -543,7 +545,7 @@ int clover_device_frame(CloverDevice* device, double dt, uint16_t* frame, Clover
         return -1;
     }
     if (area) *area = {drawn[0], drawn[1], drawn[2], drawn[3]};
-    device->times = {drawing - started, now() - drawing};
+    device->times = {scripted - started, now() - drawing};
     return result;
 }
 

@@ -77,7 +77,13 @@ extern "C" void app_main() {
     const auto pair = second_core_start() ? second_core_pair : nullptr;
     CloverDevice* device = clover_device_start(
         {kWidth, kHeight, kScale, kTurns, clover_modules, clover_module_count, allocate, clover_fonts, clover_font_count, esp_timer_get_time, false,
-         turn, pair});
+         turn, pair,
+#ifdef CLOVER_SIM_LCD35
+         nullptr
+#else
+         panel_back
+#endif
+        });
     if (!device) return;
     report("app loaded");
 
@@ -149,8 +155,7 @@ extern "C" void app_main() {
         touch_poll(device, kWidth, kHeight);
         const int64_t now = esp_timer_get_time();
         CloverArea area;
-        frame = panel_back();
-        const int result = clover_device_frame(device, (now - last) / 1e6, frame, &area);
+        const int result = clover_device_frame(device, (now - last) / 1e6, nullptr, &area);
         last = now;
         if (result < 0 || (result == 1 && !panel_show(area.x0, area.y0, area.x1, area.y1))) break;
         if (result == 1) {
