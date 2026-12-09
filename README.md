@@ -5,6 +5,8 @@
   </picture>
 </h1>
 
+> As project matures, Clover will soon be transferred to a new organisation hosting Clover and relevant works. Windows & Linux support is not fully implemented yet.
+
 Because Luau should be making your UI. See [About Clover](ABOUT.md) for more information.
 
 ## What
