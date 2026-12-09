@@ -7,3 +7,4 @@ pub mod drawlist;
 pub mod layout;
 pub mod raster;
 pub mod rgb565;
+pub mod text;

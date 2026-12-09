@@ -8,6 +8,11 @@ pub enum Rotation {
     ThreeQuarters,
 }
 
+// Rounded, not truncated: dropping the low bits turns the cool greys pink.
+fn nearest(value: u8, levels: u16) -> u16 {
+    (u16::from(value) * levels + 127) / 255
+}
+
 pub fn blit(
     pixels: &[[u8; 4]],
     region: Region,
@@ -27,17 +32,24 @@ pub fn blit(
     {
         return;
     }
+    let mut last = [0u8; 4];
+    let mut converted = 0u16;
     for (row, line) in pixels.chunks_exact(region.width()).enumerate() {
-        let y = region.y0 as usize + row;
-        for (column, [r, g, b, _]) in line.iter().enumerate() {
-            let x = region.x0 as usize + column;
-            let at = match rotation {
-                Rotation::None => y * width + x,
-                Rotation::Quarter => x * height + (height - 1 - y),
-                Rotation::Half => (height - 1 - y) * width + (width - 1 - x),
-                Rotation::ThreeQuarters => (width - 1 - x) * height + y,
-            };
-            frame[at] = (u16::from(r >> 3) << 11) | (u16::from(g >> 2) << 5) | u16::from(b >> 3);
+        let (x, y) = (region.x0 as usize, region.y0 as usize + row);
+        let (mut at, step) = match rotation {
+            Rotation::None => (y * width + x, 1),
+            Rotation::Quarter => (x * height + (height - 1 - y), height as isize),
+            Rotation::Half => ((height - 1 - y) * width + (width - 1 - x), -1),
+            Rotation::ThreeQuarters => ((width - 1 - x) * height + y, -(height as isize)),
+        };
+        for &pixel in line {
+            if pixel != last {
+                let [r, g, b, _] = pixel;
+                converted = (nearest(r, 31) << 11) | (nearest(g, 63) << 5) | nearest(b, 31);
+                last = pixel;
+            }
+            frame[at] = converted;
+            at = at.wrapping_add_signed(step);
         }
     }
 }

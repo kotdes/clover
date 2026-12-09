@@ -436,6 +436,21 @@ function DrawList.glyph(
 	self._glyphCount = index + 1
 end
 
+function DrawList.copyGlyphs(self: DrawList, first: number): buffer
+	local bytes = (self._glyphCount - first) * Size.Glyph
+	local copy = buffer.create(bytes)
+	buffer.copy(copy, 0, self._glyphs, first * Size.Glyph, bytes)
+	return copy
+end
+
+function DrawList.appendGlyphs(self: DrawList, glyphs: buffer)
+	local bytes = buffer.len(glyphs)
+	local used = self._glyphCount * Size.Glyph
+	self._glyphs = grow(self._glyphs, used, used + bytes)
+	buffer.copy(self._glyphs, used, glyphs, 0, bytes)
+	self._glyphCount += bytes // Size.Glyph
+end
+
 function DrawList.text(self: DrawList, props: TextProps)
 	local items, at = startItem(self)
 	buffer.writeu32(items, at + Item.Kind, Kind.Text)

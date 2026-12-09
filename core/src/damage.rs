@@ -33,21 +33,20 @@ fn entries(list: &DrawList) -> Vec<Entry> {
         .collect()
 }
 
-fn bounds(list: &DrawList, item: &Item) -> Region {
+pub(crate) fn bounds(list: &DrawList, item: &Item) -> Region {
     let mut rect = item.rect;
-    // Glyphs can overhang the box of their run.
     let pad = if item.kind == Kind::Text {
-        rect[3]
+        let [mut x0, mut y0, w, h] = rect;
+        let (mut x1, mut y1) = (x0 + w, y0 + h);
+        for glyph in &list.glyphs[item.a as usize..(item.a + item.b) as usize] {
+            (x0, x1) = (x0.min(glyph.x - glyph.size), x1.max(glyph.x + 2.0 * glyph.size));
+            (y0, y1) = (y0.min(glyph.y - 2.0 * glyph.size), y1.max(glyph.y + glyph.size));
+        }
+        rect = [x0, y0, x1 - x0, y1 - y0];
+        1.0
     } else {
         shadow_pad(item)
     };
-    if item.kind == Kind::Text {
-        for glyph in &list.glyphs[item.a as usize..(item.a + item.b) as usize] {
-            let right = (rect[0] + rect[2]).max(glyph.x + glyph.size);
-            rect[0] = rect[0].min(glyph.x);
-            rect[2] = right - rect[0];
-        }
-    }
     placed_bounds(list, item, rect, pad)
 }
 

@@ -955,18 +955,8 @@ fn register_fonts(
                     .shape(font, size, &text, &settings)
                     .map_err(mlua::Error::runtime)?;
 
-                let mut bytes = Vec::with_capacity(shaped.glyphs.len() * 28);
-                for glyph in &shaped.glyphs {
-                    bytes.extend_from_slice(&glyph.glyph.to_le_bytes());
-                    bytes.extend_from_slice(&glyph.cluster.to_le_bytes());
-                    bytes.extend_from_slice(&glyph.x_advance.to_le_bytes());
-                    bytes.extend_from_slice(&glyph.x_offset.to_le_bytes());
-                    bytes.extend_from_slice(&glyph.y_offset.to_le_bytes());
-                    bytes.extend_from_slice(&glyph.font.to_le_bytes());
-                    bytes.extend_from_slice(&glyph.level.to_le_bytes());
-                }
                 let result = lua.create_table()?;
-                result.set("Glyphs", lua.create_buffer(bytes)?)?;
+                result.set("Glyphs", lua.create_buffer(shaped.glyph_bytes())?)?;
                 result.set("Count", shaped.glyphs.len())?;
                 result.set("BaseLevel", shaped.base_level)?;
                 result.set("Breaks", lua.create_sequence_from(shaped.breaks)?)?;

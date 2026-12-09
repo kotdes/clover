@@ -1,14 +1,11 @@
 use std::{
     collections::HashMap,
-    ops::Range,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-use rustybuzz::{Direction, Face, Feature, UnicodeBuffer, Variation, ttf_parser::Tag};
-use unicode_bidi::{BidiInfo, Level};
-use unicode_general_category::{GeneralCategory, get_general_category};
-use unicode_linebreak::{BreakOpportunity, linebreaks};
+pub use clover_core::text::{Paragraph, ShapeOptions, Shaped, ShapedGlyph};
+use rustybuzz::{Face, Feature, Variation, ttf_parser::Tag};
 
 pub struct Font {
     pub face: Face<'static>,
@@ -40,44 +37,6 @@ pub struct Fonts {
     database: Option<fontdb::Database>,
 }
 
-#[derive(Clone, Copy)]
-pub struct ShapedGlyph {
-    pub glyph: u32,
-    pub cluster: u32,
-    pub x_advance: f32,
-    pub x_offset: f32,
-    pub y_offset: f32,
-    pub font: u32,
-    pub level: u32,
-}
-
-pub struct Shaped {
-    pub glyphs: Vec<ShapedGlyph>,
-    pub breaks: Vec<u32>,
-    pub hard: Vec<u32>,
-    pub ascent: f32,
-    pub descent: f32,
-    pub line_gap: f32,
-    pub width: f32,
-    pub base_level: u32,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-pub enum Paragraph {
-    #[default]
-    Auto,
-    LeftToRight,
-    RightToLeft,
-}
-
-#[derive(Default)]
-pub struct ShapeOptions {
-    pub direction: Paragraph,
-    pub features: Vec<Feature>,
-    pub fallbacks: Vec<u32>,
-    pub language: Option<rustybuzz::Language>,
-}
-
 pub fn feature(name: &str, value: u32) -> Option<Feature> {
     let bytes: [u8; 4] = name.as_bytes().try_into().ok()?;
     Some(Feature::new(Tag::from_bytes(&bytes), value, ..))
@@ -104,25 +63,6 @@ fn variation_key(variations: &[([u8; 4], f32)]) -> String {
         .map(|(tag, value)| format!("{}={value}", String::from_utf8_lossy(tag)))
         .collect::<Vec<_>>()
         .join(",")
-}
-
-fn inherits(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{200C}' | '\u{200D}' | '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}'
-            | '\u{1F3FB}'..='\u{1F3FF}'
-    ) || matches!(
-        get_general_category(ch),
-        GeneralCategory::NonspacingMark
-            | GeneralCategory::EnclosingMark
-            | GeneralCategory::SpacingMark
-    )
-}
-
-struct Segment {
-    range: Range<usize>,
-    font: u32,
-    level: u8,
 }
 
 impl Fonts {
@@ -274,49 +214,6 @@ impl Fonts {
         self.fonts.get(id as usize)
     }
 
-    fn covers(&self, id: u32, ch: char) -> bool {
-        self.get(id)
-            .is_some_and(|font| font.face.glyph_index(ch).is_some())
-    }
-
-    fn itemise(&self, chain: &[u32], text: &str, levels: &[Level]) -> Vec<Segment> {
-        let mut segments: Vec<Segment> = Vec::new();
-        let mut after_joiner = false;
-        for (offset, ch) in text.char_indices() {
-            let level = levels.get(offset).map_or(0, |level| level.number());
-            let sticky = (inherits(ch) || after_joiner) && !segments.is_empty();
-            let emoji_requested = text[offset + ch.len_utf8()..].starts_with('\u{FE0F}');
-            let font = if sticky {
-                segments.last().map_or(chain[0], |segment| segment.font)
-            } else if emoji_requested {
-                chain
-                    .iter()
-                    .copied()
-                    .skip(1)
-                    .find(|id| self.covers(*id, ch))
-                    .or_else(|| chain.iter().copied().find(|id| self.covers(*id, ch)))
-                    .unwrap_or(chain[0])
-            } else {
-                chain
-                    .iter()
-                    .copied()
-                    .find(|id| self.covers(*id, ch))
-                    .unwrap_or(chain[0])
-            };
-            after_joiner = ch == '\u{200D}';
-            let end = offset + ch.len_utf8();
-            match segments.last_mut() {
-                Some(last) if last.font == font && last.level == level => last.range.end = end,
-                _ => segments.push(Segment {
-                    range: offset..end,
-                    font,
-                    level,
-                }),
-            }
-        }
-        segments
-    }
-
     pub fn shape(
         &self,
         primary: u32,
@@ -324,89 +221,13 @@ impl Fonts {
         text: &str,
         options: &ShapeOptions,
     ) -> Result<Shaped, String> {
-        let lead = self
-            .get(primary)
-            .ok_or_else(|| format!("there is no font with id {primary}"))?;
-        let mut chain = vec![primary];
-        for id in &options.fallbacks {
-            if self.get(*id).is_none() {
-                return Err(format!("there is no font with id {id}"));
-            }
-            chain.push(*id);
-        }
-        let lead_scale = size / lead.units_per_em;
-
-        let mut glyphs: Vec<ShapedGlyph> = Vec::new();
-        let mut base_level = 0;
-        if !text.is_empty() {
-            let direction = match options.direction {
-                Paragraph::Auto => None,
-                Paragraph::LeftToRight => Some(Level::ltr()),
-                Paragraph::RightToLeft => Some(Level::rtl()),
-            };
-            let info = BidiInfo::new(text, direction);
-            if let Some(paragraph) = info.paragraphs.first() {
-                base_level = u32::from(paragraph.level.number());
-            }
-            for segment in self.itemise(&chain, text, &info.levels) {
-                let font = &self.fonts[segment.font as usize];
-                let scale = size / font.units_per_em;
-                let mut buffer = UnicodeBuffer::new();
-                buffer.push_str(&text[segment.range.clone()]);
-                let right_to_left = segment.level % 2 == 1;
-                buffer.set_direction(if right_to_left {
-                    Direction::RightToLeft
-                } else {
-                    Direction::LeftToRight
-                });
-                if let Some(language) = &options.language {
-                    buffer.set_language(language.clone());
-                }
-                buffer.guess_segment_properties();
-                let output = rustybuzz::shape(&font.face, &options.features, buffer);
-                let mut run: Vec<ShapedGlyph> = output
-                    .glyph_infos()
-                    .iter()
-                    .zip(output.glyph_positions().iter())
-                    .map(|(info, position)| ShapedGlyph {
-                        glyph: info.glyph_id,
-                        cluster: info.cluster + segment.range.start as u32,
-                        x_advance: position.x_advance as f32 * scale,
-                        x_offset: position.x_offset as f32 * scale,
-                        y_offset: position.y_offset as f32 * scale,
-                        font: segment.font,
-                        level: u32::from(segment.level),
-                    })
-                    .collect();
-                if right_to_left {
-                    run.reverse();
-                }
-                glyphs.extend(run);
-            }
-        }
-
-        let width = glyphs.iter().map(|glyph| glyph.x_advance).sum();
-        let mut breaks = Vec::new();
-        let mut hard = Vec::new();
-        for (offset, kind) in linebreaks(text) {
-            if offset < text.len() {
-                breaks.push(offset as u32);
-                if kind == BreakOpportunity::Mandatory {
-                    hard.push(offset as u32);
-                }
-            }
-        }
-
-        Ok(Shaped {
-            glyphs,
-            breaks,
-            hard,
-            ascent: lead.face.ascender() as f32 * lead_scale,
-            descent: -(lead.face.descender() as f32) * lead_scale,
-            line_gap: lead.face.line_gap() as f32 * lead_scale,
-            width,
-            base_level,
-        })
+        clover_core::text::shape(
+            |id| self.get(id).map(|font| &font.face),
+            primary,
+            size,
+            text,
+            options,
+        )
     }
 }
 

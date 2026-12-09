@@ -1,4 +1,6 @@
 build/
+build-sim/
 generated/
 sdkconfig
 sdkconfig.old
+ffi/target/

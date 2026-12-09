@@ -1,11 +1,14 @@
 #!/bin/sh
-# Compiles the Luau to bytecode with the desktop host, then builds the firmware. Source ESP-IDF's export.sh first.
 set -eu
 cd "$(dirname "$0")"
-root=../..
-cargo build --release --manifest-path "$root/Cargo.toml"
-rm -rf generated
-mkdir -p generated/source
-cp main/bench.luau generated/source/
-"$root/target/release/clover" compile generated/source generated/bytecode
-idf.py build "$@"
+cargo build --release --manifest-path ffi/Cargo.toml --target riscv32imafc-unknown-none-elf
+# Rust ships some C helpers for this target built for soft float, which the linker will not mix with the chip's
+# hard float. libgcc has the same functions, so those copies are taken out.
+library=ffi/target/riscv32imafc-unknown-none-elf/release/libclover_ffi.a
+soft=$(riscv32-esp-elf-readelf -h "$library" |
+	awk '/^File:/ { file = $2 } /Flags:/ && !/single-float/ { sub(/.*\(/, "", file); sub(/\)$/, "", file); print file }')
+if [ -n "$soft" ]; then
+	riscv32-esp-elf-ar d "$library" $soft
+fi
+./host.sh generated/frame.ppm 1
+idf.py "$@" build

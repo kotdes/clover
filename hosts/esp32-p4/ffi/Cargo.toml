@@ -1,0 +1,18 @@
+[package]
+name = "clover-ffi"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace]
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+clover-core = { path = "../../../core" }
+
+[profile.release]
+panic = "abort"
+lto = true
+opt-level = 3

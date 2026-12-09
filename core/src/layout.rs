@@ -43,7 +43,6 @@ pub enum Track {
 }
 
 impl Track {
-    /// `"auto"`, a fraction such as `"1fr"`, or a percentage such as `"50%"`.
     pub fn parse(text: &str) -> Option<Track> {
         let number = |part: &str| part.parse::<f32>().ok();
         if text == "auto" {
@@ -58,7 +57,6 @@ impl Track {
     }
 }
 
-/// What the text measure function is told. A mode is 0 for unbounded, 1 for exact and 2 for at most.
 #[derive(Clone, Copy, Debug)]
 pub struct Measure {
     pub slot: u32,
@@ -283,8 +281,6 @@ impl Layout {
         }
     }
 
-    /// Eight little-endian floats for each slot: left, top, width, height, then the paddings left, right, top
-    /// and bottom. Filled by `compute`.
     pub fn output(&self) -> &[u8] {
         &self.out
     }
@@ -312,7 +308,6 @@ impl Layout {
         self.free.push(slot);
     }
 
-    /// Applies a change to a node, and marks the tree only if its style is different afterwards.
     fn restyle(&mut self, slot: u32, change: impl FnOnce(&mut Data)) -> Result<(), String> {
         let id = self.id(slot)?;
         let data = self.nodes[slot as usize].as_mut().unwrap();
@@ -362,7 +357,6 @@ impl Layout {
         self.restyle(slot, |data| data.raw = raw)
     }
 
-    /// Top, right, bottom, left.
     pub fn margins(&mut self, slot: u32, margin: [f32; 4]) -> Result<(), String> {
         self.restyle(slot, |data| data.margin = margin)
     }
@@ -375,12 +369,10 @@ impl Layout {
         })
     }
 
-    /// `None` turns a grid back into a flex box.
     pub fn grid(&mut self, slot: u32, grid: Option<Grid>) -> Result<(), String> {
         self.restyle(slot, |data| data.grid = grid)
     }
 
-    /// Column start and span, then row start and span. A start of 0 is the next free place.
     pub fn place(&mut self, slot: u32, place: [i16; 4]) -> Result<(), String> {
         self.restyle(slot, |data| data.place = place)
     }
@@ -392,7 +384,6 @@ impl Layout {
         Ok(())
     }
 
-    /// `index` counts from 1, as in Luau.
     pub fn insert(&mut self, parent: u32, child: u32, index: usize) -> Result<(), String> {
         let (parent, child) = (self.id(parent)?, self.id(child)?);
         self.tree
@@ -409,7 +400,6 @@ impl Layout {
         Ok(())
     }
 
-    /// Frees a node and everything below it.
     pub fn remove(&mut self, slot: u32) {
         if self.nodes.get(slot as usize).is_some_and(Option::is_some) {
             self.release(slot);

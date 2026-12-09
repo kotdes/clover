@@ -1,9 +1,7 @@
 use std::collections::HashMap;
 
-use swash::{
-    scale::{Render, ScaleContext, Source, StrikeWith, image::Content},
-    zeno::{Format, Vector},
-};
+pub use clover_core::text::{Raster, quantise};
+use swash::scale::ScaleContext;
 
 use crate::fonts::{Fonts, ICON_BASE};
 
@@ -176,19 +174,6 @@ impl Sheet {
     }
 }
 
-pub struct Raster {
-    pub left: i32,
-    pub top: i32,
-    pub width: u32,
-    pub height: u32,
-    pub colour: bool,
-    pub data: Vec<u8>,
-}
-
-pub fn quantise(size: f32) -> u32 {
-    (size * SIZE_STEPS).round() as u32
-}
-
 pub fn rasterise(
     context: &mut ScaleContext,
     fonts: &Fonts,
@@ -197,8 +182,8 @@ pub fn rasterise(
     size: u32,
     sub: u8,
 ) -> Option<Raster> {
-    let size = size as f32 / SIZE_STEPS;
     if font >= ICON_BASE {
+        let size = size as f32 / SIZE_STEPS;
         let tree = fonts.icon(font)?;
         let pixels = (size.ceil() as u32).clamp(1, 1024);
         let mut pixmap = resvg::tiny_skia::Pixmap::new(pixels, pixels)?;
@@ -222,40 +207,14 @@ pub fn rasterise(
         });
     }
     let source = fonts.get(font)?;
-    let id = u16::try_from(glyph).ok()?;
-    let mut scaler = context
-        .builder(source.swash())
-        .size(size)
-        .hint(false)
-        .variations(source.variations.iter())
-        .build();
-    let mut image = Render::new(&[
-        Source::ColorOutline(0),
-        Source::ColorBitmap(StrikeWith::BestFit),
-        Source::Outline,
-    ])
-    .format(Format::Alpha)
-    .offset(Vector::new(
-        f32::from(sub & 3) / 4.0,
-        -f32::from((sub >> 2) & 3) / 4.0,
-    ))
-    .render(&mut scaler, id)?;
-    let placement = image.placement;
-    if placement.width == 0 || placement.height == 0 {
-        return None;
-    }
-    let colour = image.content == Content::Color;
-    if colour {
-        premultiply(&mut image.data);
-    }
-    Some(Raster {
-        left: placement.left,
-        top: placement.top,
-        width: placement.width,
-        height: placement.height,
-        colour,
-        data: image.data,
-    })
+    clover_core::text::rasterise(
+        context,
+        source.swash(),
+        &source.variations,
+        glyph,
+        size,
+        sub,
+    )
 }
 
 pub struct Atlas {
@@ -266,15 +225,6 @@ pub struct Atlas {
     pub full: bool,
     entries: HashMap<Key, Option<Entry>>,
     context: ScaleContext,
-}
-
-fn premultiply(data: &mut [u8]) {
-    for pixel in data.chunks_exact_mut(4) {
-        let alpha = u32::from(pixel[3]);
-        pixel[0] = ((u32::from(pixel[0]) * alpha + 127) / 255) as u8;
-        pixel[1] = ((u32::from(pixel[1]) * alpha + 127) / 255) as u8;
-        pixel[2] = ((u32::from(pixel[2]) * alpha + 127) / 255) as u8;
-    }
 }
 
 impl Atlas {

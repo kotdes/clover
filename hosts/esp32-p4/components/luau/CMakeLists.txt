@@ -1,4 +1,3 @@
-# The Luau VM, from the same source that the desktop host builds, so that bytecode matches.
 if(CMAKE_BUILD_EARLY_EXPANSION)
     idf_component_register()
     return()

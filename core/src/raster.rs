@@ -105,6 +105,35 @@ impl Surface {
             target[channel] = (value + 0.5).clamp(0.0, 255.0) as u8;
         }
     }
+
+    fn blend_span(&mut self, x0: i32, x1: i32, y: i32, source: Colour) {
+        if x1 <= x0 || source.iter().all(|channel| *channel <= 0.0) {
+            return;
+        }
+        let start =
+            (y - self.region.y0) as usize * self.region.width() + (x0 - self.region.x0) as usize;
+        let span = &mut self.pixels[start..start + (x1 - x0) as usize];
+        let keep = 1.0 - source[3];
+        let over = |below: [u8; 4]| -> [u8; 4] {
+            core::array::from_fn(|channel| {
+                let value = source[channel] * 255.0 + f32::from(below[channel]) * keep;
+                (value + 0.5).clamp(0.0, 255.0) as u8
+            })
+        };
+        if keep == 0.0 {
+            span.fill(over([0; 4]));
+            return;
+        }
+        let mut below = span[0];
+        let mut result = over(below);
+        for pixel in span {
+            if *pixel != below {
+                below = *pixel;
+                result = over(below);
+            }
+            *pixel = result;
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -237,6 +266,27 @@ impl Shape {
     }
 }
 
+impl Shape {
+    fn run(&self, y: f32, inset: f32) -> (f32, f32) {
+        let [tl, tr, br, bl] = self.radii;
+        let (left, right) = if y - self.centre.1 > 0.0 {
+            (bl, br)
+        } else {
+            (tl, tr)
+        };
+        let limit = self.half.0.min(self.half.1);
+        let reach = |radius: f32| (radius * (1.0 + 0.35 * self.smoothing)).min(limit) + inset;
+        (
+            self.centre.0 - self.half.0 + reach(left),
+            self.centre.0 + self.half.0 - reach(right),
+        )
+    }
+}
+
+fn pixel_after(x: f32) -> i32 {
+    floorf(x - 0.5) as i32 + 1
+}
+
 fn coverage(distance: f32, width: f32) -> f32 {
     (0.5 - distance / width).clamp(0.0, 1.0)
 }
@@ -319,6 +369,58 @@ fn each(
     }
 }
 
+fn each_flat(
+    surface: &mut Surface,
+    area: Region,
+    clip: &Clipping,
+    shape: &Shape,
+    inset: f32,
+    shade: impl Fn(f32, f32) -> Colour,
+) {
+    let area = area.intersect(surface.region).intersect(clip.bounds);
+    if area.is_empty() {
+        return;
+    }
+    let mut cuts: Vec<i32> = clip
+        .rounded
+        .iter()
+        .chain([shape])
+        .map(|shape| pixel_after(shape.centre.0))
+        .collect();
+    cuts.sort_unstable();
+    for y in area.y0..area.y1 {
+        let py = y as f32 + 0.5;
+        let (mut from, mut to) = shape.run(py, inset);
+        for other in &clip.rounded {
+            let run = other.run(py, 1.0);
+            (from, to) = (from.max(run.0), to.min(run.1));
+        }
+        (from, to) = (from.max(clip.exact[0]), to.min(clip.exact[2]));
+        let start = (ceilf(from - 0.5) as i32).clamp(area.x0, area.x1);
+        let end = pixel_after(to).clamp(start, area.x1);
+        let colour_at = |x: i32| {
+            let px = x as f32 + 0.5;
+            let inside = clip.at(px, py);
+            if inside <= 0.0 {
+                [0.0; 4]
+            } else {
+                scaled(shade(px, py), inside)
+            }
+        };
+        for x in (area.x0..start).chain(end..area.x1) {
+            surface.blend(x, y, colour_at(x));
+        }
+        let mut x = start;
+        for &cut in cuts.iter().chain([&end]) {
+            let cut = cut.min(end);
+            if cut > x {
+                surface.blend_span(x, cut, y, colour_at(x));
+                x = cut;
+            }
+        }
+    }
+}
+
 fn erf(x: f32) -> f32 {
     let a = fabsf(x);
     let t = 1.0 / (1.0 + 0.327_591_1 * a);
@@ -340,7 +442,7 @@ fn rect(surface: &mut Surface, list: &DrawList, item: &Item, clip: &Clipping, in
         (premultiplied(item.a), dx, dy, reach)
     });
     let area = placed_bounds(list, item, item.rect, 1.0);
-    each(surface, area, clip, inverse, |x, y| {
+    let shade = |x: f32, y: f32| {
         let distance = shape.distance(x, y);
         let covered = coverage(distance, inverse.width);
         if covered <= 0.0 {
@@ -364,7 +466,12 @@ fn rect(surface: &mut Surface, list: &DrawList, item: &Item, clip: &Clipping, in
             }
         }
         colour
-    });
+    };
+    if item.transform() == 0 && gradient.is_none() {
+        each_flat(surface, area, clip, &shape, stroke_width + 1.0, shade);
+    } else {
+        each(surface, area, clip, inverse, shade);
+    }
 }
 
 fn shadow(surface: &mut Surface, list: &DrawList, item: &Item, clip: &Clipping, inverse: Inverse) {
@@ -441,7 +548,10 @@ fn text(
     let light = ((luminance - 0.5) / 0.3).clamp(0.0, 1.0);
     let light = light * light * (3.0 - 2.0 * light);
     let power = 1.0 + (1.0 / 2.2 - 1.0) * light;
-    let curve: [f32; 256] = core::array::from_fn(|i| powf(i as f32 / 255.0, power));
+    let curve: [f32; 256] = core::array::from_fn(|i| {
+        let alpha = i as f32 / 255.0;
+        if power == 1.0 { alpha } else { powf(alpha, power) }
+    });
     let transformed = item.transform() != 0;
     let first = item.a as usize;
     for glyph in &list.glyphs[first..first + item.b as usize] {
@@ -462,6 +572,12 @@ fn text(
         let y = (baseline - bitmap.top) as f32;
         let (w, h) = (bitmap.width as f32, bitmap.height as f32);
         let area = placed_bounds(list, item, [x, y, w, h], 0.0);
+        if !transformed && !bitmap.colour {
+            mask(surface, area, clip, &bitmap, (x as i32, y as i32), |alpha| {
+                scaled(colour, curve[alpha as usize])
+            });
+            continue;
+        }
         each(surface, area, clip, inverse, |px, py| {
             let (u, v) = (px - x, py - y);
             if !(u >= 0.0 && v >= 0.0 && u < w && v < h) {
@@ -483,6 +599,39 @@ fn text(
                 scaled(colour, curve[(texel[0] * 255.0 + 0.5) as usize])
             }
         });
+    }
+}
+
+fn mask(
+    surface: &mut Surface,
+    area: Region,
+    clip: &Clipping,
+    bitmap: &Bitmap<'_>,
+    origin: (i32, i32),
+    shade: impl Fn(u8) -> Colour,
+) {
+    let own = Region::new(
+        origin.0,
+        origin.1,
+        origin.0 + bitmap.width as i32,
+        origin.1 + bitmap.height as i32,
+    );
+    let area = area
+        .intersect(own)
+        .intersect(surface.region)
+        .intersect(clip.bounds);
+    for y in area.y0..area.y1 {
+        let row = (y - origin.1) as usize * bitmap.width as usize;
+        for x in area.x0..area.x1 {
+            let alpha = bitmap.data[row + (x - origin.0) as usize];
+            if alpha == 0 {
+                continue;
+            }
+            let inside = clip.at(x as f32 + 0.5, y as f32 + 0.5);
+            if inside > 0.0 {
+                surface.blend(x, y, scaled(shade(alpha), inside));
+            }
+        }
     }
 }
 
@@ -619,6 +768,12 @@ pub fn render(
         let Some(surface) = stack.last_mut() else {
             break;
         };
+        if crate::damage::bounds(list, item)
+            .intersect(surface.region)
+            .is_empty()
+        {
+            continue;
+        }
         let Some(inverse) = Inverse::of(list, item) else {
             continue;
         };

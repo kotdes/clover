@@ -400,7 +400,27 @@ function Text.emit(
 
 	local first = list:glyphCount()
 	local physicalSize = style.Size * scale
-	for index, line in layout.Lines do
+	local entry = layouts[style]
+	local placed = entry.Placed
+	if
+		placed
+		and placed.Run == run
+		and placed.Layout == layout
+		and placed.X == x
+		and placed.Y == y
+		and placed.Height == height
+		and placed.Scale == scale
+		and placed.Size == style.Size
+		and placed.LineHeight == style.LineHeight
+		and placed.Align == style.Align
+		and placed.VerticalAlign == style.VerticalAlign
+		and placed.Truncate == style.Truncate
+	then
+		list:appendGlyphs(placed.Glyphs)
+	else
+		placed = nil
+	end
+	for index, line in if placed then {} else layout.Lines do
 		local baseline = top
 			+ (index - 1) * lineHeight
 			+ (lineHeight - (run.Ascent + run.Descent)) / 2
@@ -479,6 +499,22 @@ function Text.emit(
 	end
 
 	local count = list:glyphCount() - first
+	if not placed then
+		entry.Placed = {
+			Run = run,
+			Layout = layout,
+			X = x,
+			Y = y,
+			Height = height,
+			Scale = scale,
+			Size = style.Size,
+			LineHeight = style.LineHeight,
+			Align = style.Align,
+			VerticalAlign = style.VerticalAlign,
+			Truncate = style.Truncate,
+			Glyphs = list:copyGlyphs(first),
+		}
+	end
 	if count > 0 then
 		list:text({
 			X = x * scale,
