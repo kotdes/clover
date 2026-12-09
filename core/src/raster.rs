@@ -28,6 +28,10 @@ pub trait Resources {
     fn gamma(&mut self, power: f32) -> [f32; 256] {
         gamma_curve(power)
     }
+    
+    fn linear(&self, _font: u32) -> bool {
+        false
+    }
     /// Whether gradients are dithered, for a screen that has fewer than 8 bits for each colour.
     fn dither(&self) -> bool {
         false
@@ -651,7 +655,11 @@ fn text(
     let luminance = 0.2126 * straight[0] + 0.7152 * straight[1] + 0.0722 * straight[2];
     let light = ((luminance - 0.5) / 0.3).clamp(0.0, 1.0);
     let light = light * light * (3.0 - 2.0 * light);
-    let power = 1.0 + (1.0 / 2.2 - 1.0) * light;
+    let linear = list
+        .glyphs
+        .get(item.a as usize)
+        .is_some_and(|glyph| resources.linear(glyph.font));
+    let power = if linear { 1.0 } else { 1.0 + (1.0 / 2.2 - 1.0) * light };
     let curve = resources.gamma(power);
     let transformed = item.transform() != 0;
     let first = item.a as usize;
