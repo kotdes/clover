@@ -413,23 +413,23 @@ end
 
 Elements.Frame = define("Frame", {})
 
-local defineIcon = define("Icon", {
-	Icon = "string",
-	IconSize = "number",
+local defineGlyph = define("Glyph", {
+	Glyph = "string",
+	GlyphSize = "number",
 	TextColor3 = "colour",
 	TextTransparency = "number",
 })
 
-function Elements.Icon(props: { [any]: any }?)
+function Elements.Glyph(props: { [any]: any }?)
 	local fields = table.clone(props or {})
 	if fields.Size == nil then
-		local size = fields.IconSize
+		local size = fields.GlyphSize
 		if size == nil then
 			size = 20
 		end
 		fields.Size = { size, size }
 	end
-	return defineIcon(fields)
+	return defineGlyph(fields)
 end
 
 local defineImage = define("ImageLabel", {

@@ -891,7 +891,7 @@ fn register_fonts(
 
     let icon_loader = fonts.clone();
     clover.set(
-        "loadIcon",
+        "loadGlyph",
         lua.create_function(move |_, path: String| {
             icon_loader
                 .borrow_mut()
@@ -902,7 +902,7 @@ fn register_fonts(
 
     let svg_loader = fonts.clone();
     clover.set(
-        "loadIconSvg",
+        "loadGlyphSvg",
         lua.create_function(move |_, (key, svg): (String, String)| {
             svg_loader
                 .borrow_mut()

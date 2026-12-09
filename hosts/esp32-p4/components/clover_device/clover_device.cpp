@@ -320,7 +320,7 @@ int load_font(lua_State* L) {
 }
 
 // Icons are SVG on the desktop. The device has no way to draw them yet, so each gets a number that no font has.
-int load_icon(lua_State* L) {
+int load_glyph(lua_State* L) {
     static int next = 1000;
     lua_pushinteger(L, next++);
     return 1;
@@ -443,8 +443,8 @@ int open_clover(lua_State* L) {
     set_function(L, "newLayout", new_layout);
     set_function(L, "shape", shape);
     set_function(L, "loadFont", load_font);
-    set_function(L, "loadIcon", load_icon);
-    set_function(L, "loadIconSvg", load_icon);
+    set_function(L, "loadGlyph", load_glyph);
+    set_function(L, "loadGlyphSvg", load_glyph);
     lua_setglobal(L, "Clover");
 
     lua_pushcfunction(L, require_module, "require");

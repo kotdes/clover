@@ -1,21 +1,21 @@
-local Icons = {}
+local Glyphs = {}
 
 local directory = "../assets/icons"
 local aliases: { [string]: string } = { home = "house" }
 local ids: { [string]: number? } = {}
 
-function Icons.setDirectory(path: string)
+function Glyphs.setDirectory(path: string)
 	directory = path
 	table.clear(ids)
 end
 
 local generators: { [string]: (number) -> string } = {}
 
-function Icons.generator(name: string, build: (number) -> string)
+function Glyphs.generator(name: string, build: (number) -> string)
 	generators[name] = build
 end
 
-function Icons.id(name: string): number?
+function Glyphs.id(name: string): number?
 	local base, step = string.match(name, "^(.-)@(%d+)$")
 	if base then
 		local cached = ids[name]
@@ -24,9 +24,9 @@ function Icons.id(name: string): number?
 		end
 		local build = generators[base]
 		if build == nil then
-			error(`there is no icon generator named "{base}"`, 0)
+			error(`there is no glyph generator named "{base}"`, 0)
 		end
-		local id = Clover.loadIconSvg(name, build(tonumber(step) :: number))
+		local id = Clover.loadGlyphSvg(name, build(tonumber(step) :: number))
 		ids[name] = id
 		return id
 	end
@@ -35,13 +35,13 @@ function Icons.id(name: string): number?
 	if cached ~= nil then
 		return cached
 	end
-	local ok, id = pcall(Clover.loadIcon, `{directory}/{resolved}.svg`)
+	local ok, id = pcall(Clover.loadGlyph, `{directory}/{resolved}.svg`)
 	if not ok then
 		ids[resolved] = nil
-		error(`the icon "{name}" could not be loaded: {id}`, 0)
+		error(`the glyph "{name}" could not be loaded: {id}`, 0)
 	end
 	ids[resolved] = id
 	return id
 end
 
-return Icons
+return Glyphs

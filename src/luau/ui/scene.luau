@@ -4,7 +4,7 @@ local YogaLayout = require("../layout/yogalayout")
 local Profile = require("./profile")
 local Graph = require("../state/graph")
 local State = require("../state/state")
-local Icons = require("./icons")
+local Glyphs = require("./glyphs")
 local Images = require("./images")
 local Text = require("./text")
 
@@ -1063,10 +1063,10 @@ local function create(requested: string?)
 			)
 		end
 
-		if visible and item.class == "Icon" and spec.Icon then
+		if visible and item.class == "Glyph" and spec.Glyph then
 			local size = math.min(width, height)
 			local first = list:glyphCount()
-			list:glyph(Icons.id(spec.Icon), 0, size * scale, x * scale, (y + size) * scale)
+			list:glyph(Glyphs.id(spec.Glyph), 0, size * scale, x * scale, (y + size) * scale)
 			list:text({
 				X = x * scale,
 				Y = y * scale,
