@@ -21,6 +21,8 @@ extern const CloverModule clover_modules[];
 extern const size_t clover_module_count;
 extern const CloverFont clover_fonts[];
 extern const size_t clover_font_count;
+extern const CloverAsset clover_assets[];
+extern const size_t clover_asset_count;
 
 namespace {
 
@@ -83,7 +85,7 @@ extern "C" void app_main() {
 #else
          panel_back
 #endif
-        });
+         , clover_assets, clover_asset_count});
     if (!device) return;
     report("app loaded");
 

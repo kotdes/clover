@@ -10,6 +10,8 @@ extern const CloverModule clover_modules[];
 extern const size_t clover_module_count;
 extern const CloverFont clover_fonts[];
 extern const size_t clover_font_count;
+extern const CloverAsset clover_assets[];
+extern const size_t clover_asset_count;
 
 static void* allocate(void*, void* pointer, size_t, size_t size) {
     if (size == 0) {
@@ -46,7 +48,7 @@ int main(int argc, char** argv) {
     const char* screen = getenv("CLOVER_SCREEN");
     if (screen && sscanf(screen, "%u %u %f", &width, &height, &scale) != 3) return 1;
     CloverDevice* device = clover_device_start({width, height, scale, 0, clover_modules, clover_module_count, allocate,
-                                                  clover_fonts, clover_font_count, nullptr, false, nullptr, pair});
+                                                  clover_fonts, clover_font_count, nullptr, false, nullptr, pair, nullptr, clover_assets, clover_asset_count});
     if (!device) return 1;
     std::vector<uint16_t> frame(width * height);
     const int steps = argc > 2 ? atoi(argv[2]) : 120;
@@ -65,9 +67,9 @@ int main(int argc, char** argv) {
            clover_device_heap(device));
     std::vector<uint16_t> turned(width * height), full(width * height);
     CloverDevice* panel = clover_device_start({width, height, scale, 1, clover_modules, clover_module_count, allocate,
-                                               clover_fonts, clover_font_count, nullptr, false, turn});
+                                               clover_fonts, clover_font_count, nullptr, false, turn, nullptr, nullptr, clover_assets, clover_asset_count});
     CloverDevice* whole = clover_device_start({width, height, scale, 1, clover_modules, clover_module_count, allocate,
-                                               clover_fonts, clover_font_count, nullptr, true, nullptr, pair});
+                                               clover_fonts, clover_font_count, nullptr, true, nullptr, pair, nullptr, clover_assets, clover_asset_count});
     if (!panel || !whole) return 1;
     turn_into = turned.data();
     turn_stride = height;

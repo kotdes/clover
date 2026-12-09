@@ -19,4 +19,11 @@ if grep -q '@pantheon\|Figtree' "$app"; then
 fi
 echo "return {}" >generated/source/layout/empty.luau
 "$root/target/release/clover" compile generated/source generated/bytecode
-python3 bundle.py generated/bytecode generated/modules.cpp $fonts
+assets=""
+for name in $(grep -rohE '"[a-z0-9-]+(@[0-9]+)?"' generated/source | tr -d '"' | sort -u); do
+	[ -f "$root/assets/icons/$name.svg" ] && assets="$assets $root/assets/icons/$name.svg"
+done
+if [ -d "apps/${CLOVER_APP:-tasks}.assets" ]; then
+	for file in "apps/${CLOVER_APP:-tasks}.assets"/*; do assets="$assets $file"; done
+fi
+python3 bundle.py generated/bytecode generated/modules.cpp $fonts -- $assets

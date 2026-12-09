@@ -319,11 +319,64 @@ int load_font(lua_State* L) {
     luaL_error(L, "there is no font \"%s\" in the firmware", name);
 }
 
-// Icons are SVG on the desktop. The device has no way to draw them yet, so each gets a number that no font has.
-int load_glyph(lua_State* L) {
-    static int next = 1000;
-    lua_pushinteger(L, next++);
+const CloverAsset* find_asset(CloverDevice* device, const char* path) {
+    const char* slash = strrchr(path, '/');
+    const char* name = slash ? slash + 1 : path;
+    for (size_t index = 0; index < device->config.asset_count; index++) {
+        if (strcmp(device->config.assets[index].name, name) == 0) return &device->config.assets[index];
+    }
+    return nullptr;
+}
+
+int add_glyph(lua_State* L, const uint8_t* svg, size_t length, const char* what) {
+    const uint32_t id = clover_glyph_add(device_of(L)->text, svg, length);
+    if (id == 0xFFFFFFFFu) luaL_error(L, "%s is not a usable SVG", what);
+    lua_pushinteger(L, static_cast<int>(id));
     return 1;
+}
+
+int load_glyph(lua_State* L) {
+    const char* path = luaL_checkstring(L, 1);
+    const CloverAsset* asset = find_asset(device_of(L), path);
+    if (!asset) luaL_error(L, "there is no glyph file \"%s\" in the firmware", path);
+    return add_glyph(L, asset->data, asset->size, path);
+}
+
+int load_glyph_svg(lua_State* L) {
+    const char* key = luaL_checkstring(L, 1);
+    size_t length = 0;
+    const char* svg = luaL_checklstring(L, 2, &length);
+    return add_glyph(L, reinterpret_cast<const uint8_t*>(svg), length, key);
+}
+
+int add_image(lua_State* L, const uint8_t* data, size_t length, const char* what) {
+    uint32_t width = 0, height = 0;
+    const int32_t id = clover_image_add(device_of(L)->text, data, length, &width, &height);
+    if (id < 0) luaL_error(L, "%s is not a PNG or JPEG the device can read", what);
+    lua_pushinteger(L, id);
+    lua_pushinteger(L, static_cast<int>(width));
+    lua_pushinteger(L, static_cast<int>(height));
+    return 3;
+}
+
+int load_image(lua_State* L) {
+    const char* path = luaL_checkstring(L, 1);
+    const CloverAsset* asset = find_asset(device_of(L), path);
+    if (!asset) luaL_error(L, "there is no image \"%s\" in the firmware", path);
+    return add_image(L, asset->data, asset->size, path);
+}
+
+// For pictures that arrive while the program runs, such as cover art from the network.
+int load_image_data(lua_State* L) {
+    size_t length = 0;
+    const void* data = lua_isbuffer(L, 1) ? lua_tobuffer(L, 1, &length) : luaL_checklstring(L, 1, &length);
+    if (!data) luaL_error(L, "loadImageData needs a buffer or a string");
+    return add_image(L, static_cast<const uint8_t*>(data), length, "the data");
+}
+
+int unload_image(lua_State* L) {
+    clover_image_remove(device_of(L)->text, static_cast<uint32_t>(luaL_checkinteger(L, 1)));
+    return 0;
 }
 
 void push_offsets(lua_State* L, const uint32_t* offsets, size_t count) {
@@ -444,7 +497,10 @@ int open_clover(lua_State* L) {
     set_function(L, "shape", shape);
     set_function(L, "loadFont", load_font);
     set_function(L, "loadGlyph", load_glyph);
-    set_function(L, "loadGlyphSvg", load_glyph);
+    set_function(L, "loadGlyphSvg", load_glyph_svg);
+    set_function(L, "loadImage", load_image);
+    set_function(L, "loadImageData", load_image_data);
+    set_function(L, "unloadImage", unload_image);
     lua_setglobal(L, "Clover");
 
     lua_pushcfunction(L, require_module, "require");

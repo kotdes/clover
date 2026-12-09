@@ -63,6 +63,11 @@ typedef void (*CloverPair)(void (*job)(void* context, uint32_t part), void* cont
 void clover_text_set_pair(CloverText* text, CloverPair pair);
 void clover_text_forget(CloverText* text);
 int32_t clover_text_load(CloverText* text, const uint8_t* data, size_t length);
+// An SVG drawn as a mask in the text colour. Returns the number to draw it with, or 0xFFFFFFFF.
+uint32_t clover_glyph_add(CloverText* text, const uint8_t* svg, size_t length);
+// A PNG or JPEG. Returns the number to draw it with, or -1, and its size.
+int32_t clover_image_add(CloverText* text, const uint8_t* data, size_t length, uint32_t* width, uint32_t* height);
+void clover_image_remove(CloverText* text, uint32_t id);
 bool clover_text_shape(const CloverText* text, uint32_t font, float size, const char* string, size_t length,
                        const uint32_t* fallbacks, size_t fallback_count, uint32_t direction, const char* language,
                        size_t language_length, CloverShaped* out);

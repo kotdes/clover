@@ -8,6 +8,11 @@ mod text;
 
 use alloc::{boxed::Box, vec::Vec};
 
+mod media;
+mod svg;
+
+use media::Media;
+
 pub use text::*;
 use text::{Aligned, Brush, Fonts, Painter};
 use core::{
@@ -245,6 +250,7 @@ struct Strips<'a> {
     area: Region,
     rows: i32,
     fonts: &'a Fonts,
+    media: &'a Media,
     painters: *mut Painter,
     size: (usize, usize),
     rotation: Rotation,
@@ -271,6 +277,7 @@ unsafe extern "C" fn draw_strips(context: *mut c_void, part: u32) {
         let region = Region::new(area.x0, top, area.x1, (top + strips.rows).min(area.y1));
         let mut brush = Brush {
             fonts: strips.fonts,
+            media: strips.media,
             painter: &mut *painter,
         };
         render(strips.list, region, &mut brush, &mut band);
@@ -344,6 +351,7 @@ pub unsafe extern "C" fn clover_render(
     }
     let Text {
         fonts,
+        media,
         painters,
         turn,
         upright,
@@ -358,6 +366,7 @@ pub unsafe extern "C" fn clover_render(
         },
         rows,
         fonts,
+        media,
         painters: painters.as_mut_ptr(),
         size: (width, height),
         rotation,

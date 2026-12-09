@@ -17,6 +17,9 @@ struct CloverFont {
     size_t size;
 };
 
+// Files that ride in the firmware, found by the last part of their path: glyphs as SVG, images as PNG or JPEG.
+using CloverAsset = CloverFont;
+
 using CloverPairFunction = void (*)(void (*job)(void* context, uint32_t part), void* context);
 
 struct CloverConfig {
@@ -34,6 +37,8 @@ struct CloverConfig {
     bool (*turn)(const uint16_t* pixels, uint32_t width, uint32_t height, uint32_t x, uint32_t y, uint32_t turns);
     CloverPairFunction pair;
     uint16_t* (*acquire)();
+    const CloverAsset* assets;
+    size_t asset_count;
 };
 
 struct CloverDevice;

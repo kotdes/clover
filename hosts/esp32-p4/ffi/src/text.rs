@@ -1,4 +1,6 @@
 use alloc::{boxed::Box, collections::BTreeMap, str, vec::Vec};
+
+use crate::media::{GLYPH_BASE, Image, Media};
 use core::{ffi::c_void, slice};
 
 use clover_core::{
@@ -20,6 +22,7 @@ pub struct Text {
     pub(crate) last: Option<DrawList>,
     pub(crate) turn: Option<Turn>,
     pub(crate) upright: Aligned,
+    pub(crate) media: Media,
 }
 
 pub type Turn = unsafe extern "C" fn(
@@ -57,6 +60,7 @@ pub(crate) struct Painter {
 
 pub(crate) struct Brush<'a> {
     pub(crate) fonts: &'a [(Face<'static>, FontRef<'static>)],
+    pub(crate) media: &'a Media,
     pub(crate) painter: &'a mut Painter,
 }
 
@@ -71,8 +75,24 @@ impl Resources for Brush<'_> {
             if painter.glyphs.len() >= CACHE_LIMIT {
                 painter.glyphs.clear();
             }
-            let source = self.fonts.get(font as usize)?.1;
-            let raster = rasterise(&mut painter.context, source, &[], glyph, key.2, sub);
+            let raster = if font >= GLYPH_BASE {
+                let mask = self
+                    .media
+                    .glyphs
+                    .get((font - GLYPH_BASE) as usize)?
+                    .render(key.2 as f32 / 16.0)?;
+                Some(Raster {
+                    left: 0,
+                    top: mask.size as i32,
+                    width: mask.size,
+                    height: mask.size,
+                    colour: false,
+                    data: mask.data,
+                })
+            } else {
+                let source = self.fonts.get(font as usize)?.1;
+                rasterise(&mut painter.context, source, &[], glyph, key.2, sub)
+            };
             painter.glyphs.insert(key, raster);
         }
         let raster = painter.glyphs.get(&key)?.as_ref()?;
@@ -98,8 +118,13 @@ impl Resources for Brush<'_> {
         true
     }
 
-    fn picture(&mut self, _: u32) -> Option<Picture<'_>> {
-        None
+    fn picture(&mut self, id: u32) -> Option<Picture<'_>> {
+        let image: &Image = self.media.images.get(id as usize)?.as_ref()?;
+        Some(Picture {
+            width: image.width,
+            height: image.height,
+            data: &image.data,
+        })
     }
 }
 
@@ -240,4 +265,60 @@ pub unsafe extern "C" fn clover_text_shape(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn clover_shaped_free(shaped: *mut CloverShaped) {
     drop(unsafe { Box::from_raw((*shaped).owner) });
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn clover_glyph_add(text: *mut Text, svg: *const u8, length: usize) -> u32 {
+    let Some(text) = (unsafe { text.as_mut() }) else {
+        return u32::MAX;
+    };
+    let Ok(source) = str::from_utf8(unsafe { slice::from_raw_parts(svg, length) }) else {
+        return u32::MAX;
+    };
+    let Some(glyph) = crate::svg::parse(source) else {
+        return u32::MAX;
+    };
+    text.media.glyphs.push(glyph);
+    GLYPH_BASE + (text.media.glyphs.len() - 1) as u32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn clover_image_add(
+    text: *mut Text,
+    bytes: *const u8,
+    length: usize,
+    width: *mut u32,
+    height: *mut u32,
+) -> i32 {
+    let Some(text) = (unsafe { text.as_mut() }) else {
+        return -1;
+    };
+    let Some(image) = crate::media::decode(unsafe { slice::from_raw_parts(bytes, length) }) else {
+        return -1;
+    };
+    unsafe {
+        *width = image.width;
+        *height = image.height;
+    }
+    let slot = text.media.images.iter().position(Option::is_none);
+    let id = match slot {
+        Some(slot) => {
+            text.media.images[slot] = Some(image);
+            slot
+        }
+        None => {
+            text.media.images.push(Some(image));
+            text.media.images.len() - 1
+        }
+    };
+    id as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn clover_image_remove(text: *mut Text, id: u32) {
+    if let Some(text) = unsafe { text.as_mut() } {
+        if let Some(slot) = text.media.images.get_mut(id as usize) {
+            *slot = None;
+        }
+    }
 }

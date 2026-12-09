@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the compiled modules and the fonts into a C++ file: bundle.py <bytecode directory> <output> <font>..."""
+"""Writes the compiled modules, fonts and assets into a C++ file: bundle.py <bytecode directory> <output> <font>... [-- <asset>...]"""
 import pathlib
 import sys
 
@@ -18,10 +18,19 @@ for index, path in enumerate(files):
 lines += ["", "extern const CloverModule clover_modules[] = {", *entries, "};"]
 lines.append(f"extern const size_t clover_module_count = {len(entries)};")
 font_entries = []
-for index, name in enumerate(sys.argv[3:]):
+arguments = sys.argv[3:]
+assets = arguments[arguments.index("--") + 1 :] if "--" in arguments else []
+for index, name in enumerate(arguments[: arguments.index("--")] if "--" in arguments else arguments):
     path = pathlib.Path(name)
     lines.append(f"static const unsigned char font_{index}[] = {{{','.join(map(str, path.read_bytes()))}}};")
     font_entries.append(f'    {{"{path.name}", font_{index}, sizeof font_{index}}},')
 lines += ["", "extern const CloverFont clover_fonts[] = {", *font_entries, "};"]
 lines.append(f"extern const size_t clover_font_count = {len(font_entries)};")
+asset_entries = []
+for index, name in enumerate(assets):
+    path = pathlib.Path(name)
+    lines.append(f"static const unsigned char asset_{index}[] = {{{','.join(map(str, path.read_bytes())) or '0'}}};")
+    asset_entries.append(f'    {{"{path.name}", asset_{index}, sizeof asset_{index}}},')
+lines += ["", "extern const CloverAsset clover_assets[] = {", *asset_entries, "{nullptr, nullptr, 0}};"]
+lines.append(f"extern const size_t clover_asset_count = {len(asset_entries)};")
 output.write_text("\n".join(lines) + "\n")
