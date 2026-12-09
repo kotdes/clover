@@ -227,7 +227,34 @@ function App.mount(
 	end
 
 	local lastRegions = ""
+	local function fallbackDragStrip()
+		local strip = State.peek(insets).Top
+		if #scene.dragRegions > 0 or strip <= 0 then
+			return
+		end
+		local width = Clover.window.Width / Clover.window.Scale
+		table.insert(scene.dragRegions, { 0, 0, width, strip })
+		for index = 1, scene.hitCount do
+			local hit = scene.hits[index]
+			local spec = hit.Item.spec
+			
+			if
+				hit.Y < strip
+				and hit.Height <= strip * 2
+				and hit.Width <= width * 0.5
+				and (
+					next(hit.Item.element.Handlers) ~= nil
+					or spec.Focusable == true
+					or spec.TextInput == true
+				)
+			then
+				table.insert(scene.dragExcludes, { hit.X, hit.Y, hit.Width, hit.Height })
+			end
+		end
+	end
+
 	local function publishDragRegions()
+		fallbackDragStrip()
 		local parts = {}
 		for _, kind in { scene.dragRegions, scene.dragExcludes } do
 			local rects = {}
