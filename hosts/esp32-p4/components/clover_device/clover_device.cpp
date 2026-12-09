@@ -46,7 +46,7 @@ CloverDevice* device_of(lua_State* L) {
 
 std::string resolve(const std::string& from, const std::string& wanted) {
     if (wanted.rfind("@clover/", 0) == 0) return wanted.substr(8);
-    if (wanted.rfind("@pantheon", 0) == 0) return "pantheon" + wanted.substr(9);
+    if (wanted.rfind("@", 0) == 0) return wanted.substr(1);
     std::string path = from.substr(0, from.find_last_of('/') == std::string::npos ? 0 : from.find_last_of('/'));
     size_t start = 0;
     while (start <= wanted.size()) {

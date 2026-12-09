@@ -9,7 +9,7 @@ local Glyph = Elements.Glyph
 local ImageLabel = Elements.ImageLabel
 local Children = Elements.Children
 
-Fonts.add("Figtree", "../../../../pantheon-clover/assets/fonts/Figtree-Variable.ttf")
+Fonts.add("Figtree", "Figtree-Variable.ttf")
 Glyphs.generator("ring", function(step: number)
 	local length = math.max(step / 64 * 2 * math.pi * 40, 0.01)
 	return string.format(

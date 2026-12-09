@@ -1,5 +1,6 @@
 #include <cstdio>
 
+#include "clover_board.h"
 #include "clover_device.h"
 #include "core_check.h"
 #include "esp_heap_caps.h"
@@ -17,12 +18,6 @@
 #include "touch.h"
 #endif
 
-extern const CloverModule clover_modules[];
-extern const size_t clover_module_count;
-extern const CloverFont clover_fonts[];
-extern const size_t clover_font_count;
-extern const CloverAsset clover_assets[];
-extern const size_t clover_asset_count;
 
 namespace {
 
@@ -57,7 +52,7 @@ void report(const char* stage) {
 
 }  // namespace
 
-extern "C" void app_main() {
+extern "C" void clover_board_run(const CloverBundle* bundle) {
     report("start");
     const int failed = core_check();
     printf("clover-core: %s %d\n", failed ? "failed at step" : "ok", failed);
@@ -78,14 +73,14 @@ extern "C" void app_main() {
 #endif
     const auto pair = second_core_start() ? second_core_pair : nullptr;
     CloverDevice* device = clover_device_start(
-        {kWidth, kHeight, kScale, kTurns, clover_modules, clover_module_count, allocate, clover_fonts, clover_font_count, esp_timer_get_time, false,
+        {kWidth, kHeight, kScale, kTurns, bundle->modules, bundle->module_count, allocate, bundle->fonts, bundle->font_count, esp_timer_get_time, false,
          turn, pair,
 #ifdef CLOVER_SIM_LCD35
          nullptr
 #else
          panel_back
 #endif
-         , clover_assets, clover_asset_count});
+         , bundle->assets, bundle->asset_count});
     if (!device) return;
     report("app loaded");
 

@@ -33,4 +33,5 @@ for index, name in enumerate(assets):
     asset_entries.append(f'    {{"{path.name}", asset_{index}, sizeof asset_{index}}},')
 lines += ["", "extern const CloverAsset clover_assets[] = {", *asset_entries, "{nullptr, nullptr, 0}};"]
 lines.append(f"extern const size_t clover_asset_count = {len(asset_entries)};")
+lines.append("extern const CloverBundle clover_bundle = {clover_modules, clover_module_count, clover_fonts, clover_font_count, clover_assets, clover_asset_count};")
 output.write_text("\n".join(lines) + "\n")

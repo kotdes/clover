@@ -58,6 +58,6 @@ dependencies:
 direct_dependencies:
 - espressif/esp_lcd_st7701
 - espressif/esp_lcd_touch_gt911
-manifest_hash: 7e81e1aa293d5d35c19ba2ee9dd75e6e5e837e1598ac8f4d4b2929fb09c4c277
+manifest_hash: b85021e2a8ca5ab4a2dded4431f7d529bbde277a6fcc17648bd4dcbc494c5b79
 target: esp32p4
 version: 2.0.0

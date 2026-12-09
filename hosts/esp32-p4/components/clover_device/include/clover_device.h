@@ -20,6 +20,16 @@ struct CloverFont {
 // Files that ride in the firmware, found by the last part of their path: glyphs as SVG, images as PNG or JPEG.
 using CloverAsset = CloverFont;
 
+// What clover_bundle() produces: the compiled program with its fonts and assets.
+struct CloverBundle {
+    const CloverModule* modules;
+    size_t module_count;
+    const CloverFont* fonts;
+    size_t font_count;
+    const CloverAsset* assets;
+    size_t asset_count;
+};
+
 using CloverPairFunction = void (*)(void (*job)(void* context, uint32_t part), void* context);
 
 struct CloverConfig {

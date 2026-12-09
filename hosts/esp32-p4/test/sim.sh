@@ -20,13 +20,13 @@ fi
 
 export CLOVER_SCREEN="480 320 1"
 mkdir -p build-sim
-./build.sh -B build-sim -DCLOVER_SIM_LCD35=1 >build-sim/sim-build.log 2>&1 ||
+idf.py -B build-sim -DCLOVER_SIM_LCD35=1 build >build-sim/sim-build.log 2>&1 ||
 	{ tail -30 build-sim/sim-build.log >&2; exit 1; }
 
 run() {
 	"$simulator" --board waveshare-p4-lcd35 --flash-mb 32 --psram-mb 32 \
 		--bootloader build-sim/bootloader/bootloader.bin --ptable build-sim/partition_table/partition-table.bin \
-		--app build-sim/clover_p4.bin --elf build-sim/clover_p4.elf --no-dump "$@"
+		--app build-sim/clover_test.bin --elf build-sim/clover_test.elf --no-dump "$@"
 }
 
 if [ "${1:-}" = "--web" ]; then
