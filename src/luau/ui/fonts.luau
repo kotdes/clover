@@ -16,6 +16,7 @@ local function load(entry: Entry, weight: number?): number
 	local source = entry.Source
 	if type(source) == "string" then
 		local options = if entry.Options then table.clone(entry.Options) else {}
+		options.Fallback = nil
 		if weight then
 			options.Weight = weight
 		end
@@ -88,8 +89,11 @@ end
 function Fonts.chain(name: string?, weight: number?): (number, { number })
 	local primary = Fonts.get(name, weight)
 	local chain = {}
-	for _, fallback in fallbackNames do
-		if fallback ~= (name or defaultName) then
+	
+	local key = (name or defaultName) :: string
+	local own = entries[key] and entries[key].Options and (entries[key].Options :: any).Fallback
+	for _, fallback in own or fallbackNames do
+		if fallback ~= key then
 			table.insert(chain, resolve(fallback, weight))
 		end
 	end
