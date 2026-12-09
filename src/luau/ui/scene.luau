@@ -27,6 +27,11 @@ export type Item = {
 	childElements: { any }?,
 	stamp: number?,
 	lastY: number?,
+	lastChange: number?,
+	subtreeDeps: { any }?,
+	subtreeStamp: number?,
+	shapeFrame: number?,
+	reuse: Reuse?,
 	style: Text.Style?,
 	class: string,
 	spec: Spec,
@@ -38,6 +43,26 @@ export type Item = {
 	parent: Item?,
 	key: (string | number)?,
 	bounds: { X: number, Y: number, Width: number, Height: number }?,
+}
+
+type Reuse = {
+	segment: any,
+	frame: number,
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+	scale: number,
+	opacity: number,
+	area: { number }?,
+	layerDepth: number,
+	dragDepth: number,
+	windowWidth: number,
+	windowHeight: number,
+	parent: { number }?,
+	hits: { Hit },
+	drags: { { number } },
+	excludes: { { number } },
 }
 
 export type Hit = {
@@ -70,9 +95,14 @@ local function create(requested: string?)
 	Scene.dragRegions = {} :: { { number } }
 	Scene.dragExcludes = {} :: { { number } }
 	Scene.motion = false
+	Scene.reuse = false
+	Scene.replayed = 0
 	Scene.hooks = { discard = nil :: ((Item) -> ())? }
 
 	local currentScale = 1
+	local frame = 0
+	local capturing = false
+	local unsafe = false
 	local dragDepth = 0
 	local layerDepth = 0
 	local windowBounds = { 0, 0, 0, 0 }
@@ -320,19 +350,159 @@ local function create(requested: string?)
 		return true
 	end
 
-	local function reconcile(previous: Item?, element: Elements.Element, parentIsRow: boolean): Item
+	local function applyGaps(item: Item, isRow: boolean)
+		local children = item.children
+		local flow = item.spec.Layout or {}
+		-- A grid has real gaps. A flex box gets them as margins, which the Yoga port also understands.
+		local gap = if flow.Type == "Grid" then 0 else flow.Gap or 0
+		local edge = if isRow then 1 else 2
+		local lastFlow = 0
+		for index, child in children do
+			if not child.spec.Absolute then
+				lastFlow = index
+			end
+		end
+		for index, child in children do
+			local wanted = if not child.spec.Absolute and index < lastFlow then gap else 0
+			if wanted ~= child.appliedGap then
+				layout:margin(child.node, edge, wanted + endMargin(child.spec.Margin, isRow))
+				child.appliedGap = wanted
+			end
+		end
+	end
+
+	local reconcile
+
+	local function sameDeps(a: { [any]: boolean }?, b: { [any]: boolean }?): boolean
+		if a == nil or b == nil then
+			return a == b
+		end
+		local count = 0
+		for node in a do
+			if not b[node] then
+				return false
+			end
+			count += 1
+		end
+		for _ in b do
+			count -= 1
+		end
+		return count == 0
+	end
+
+	-- Everything the item and its descendants read. While none of it has changed, nothing below needs a visit.
+	local function finishSubtree(item: Item, started: number, membershipChanged: boolean)
+		item.subtreeStamp = started
+		local rebuild = membershipChanged or item.subtreeDeps == nil
+		if not rebuild then
+			for _, child in item.children do
+				if child.shapeFrame == frame then
+					rebuild = true
+					break
+				end
+			end
+		end
+		if rebuild then
+			item.shapeFrame = frame
+			local list = {}
+			if item.deps then
+				for node in item.deps do
+					list[#list + 1] = node
+				end
+			end
+			for _, child in item.children do
+				local below = child.subtreeDeps :: { any }
+				table.move(below, 1, #below, #list + 1, list)
+			end
+			item.subtreeDeps = list
+		end
+	end
+
+	local function subtreeClean(item: Item): boolean
+		local stamp = item.subtreeStamp :: number
+		local list = item.subtreeDeps :: { any }
+		for index, node in list do
+			Graph.evaluate(node, false)
+			if (node.lastChange :: number) > stamp then
+				-- Whatever changed once tends to change again, so it is looked at first next time.
+				list[index], list[1] = list[1], node
+				return false
+			end
+		end
+		return true
+	end
+
+	-- An unchanged element has the same child list as last time, so each child can take its previous item directly.
+	local function fastChildren(
+		item: Item,
+		childElements: { Elements.Element },
+		isRow: boolean,
+		started: number
+	): boolean
+		local children = item.children
+		if #children ~= #childElements then
+			return false
+		end
+		for index, child in children do
+			local childElement = childElements[index]
+			local props = childElement.Props
+			local keyed = if props then props.Key else nil
+			local wanted = if keyed ~= nil then State.peek(keyed) else nil
+			if child.element ~= childElement or child.key ~= wanted then
+				return false
+			end
+		end
+		local respecced = false
+		local latest = item.lastChange :: number
+		for index, child in children do
+			local spec = child.spec
+			reconcile(child, childElements[index], isRow)
+			if child.spec ~= spec then
+				respecced = true
+			end
+			if (child.lastChange :: number) > latest then
+				latest = child.lastChange :: number
+			end
+		end
+		item.lastChange = latest
+		if respecced then
+			applyGaps(item, isRow)
+		end
+		finishSubtree(item, started, false)
+		return true
+	end
+
+	function reconcile(previous: Item?, element: Elements.Element, parentIsRow: boolean): Item
+		if
+			previous ~= nil
+			and previous.subtreeDeps ~= nil
+			and previous.element == element
+			and previous.class == element.Class
+			and previous.childElements ~= nil
+			and subtreeClean(previous)
+		then
+			return previous
+		end
+		local started = Graph.stamp()
 		local unchanged = previous ~= nil
 			and previous.element == element
 			and previous.class == element.Class
 			and previous.childElements ~= nil
 			and depsClean(previous)
+		if unchanged then
+			local kept = previous :: Item
+			if fastChildren(kept, kept.childElements :: { Elements.Element }, kept.isRow, started) then
+				return kept
+			end
+		end
 		local spec, childElements, deps
 		if unchanged then
 			spec, childElements = (previous :: Item).spec, (previous :: Item).childElements
 		else
 			spec, childElements, deps = Elements.resolveTracked(element)
 		end
-		local isRow = (spec.Layout or {}).Direction == "Row"
+		local layoutSpec = spec.Layout
+		local isRow = layoutSpec ~= nil and layoutSpec.Direction == "Row"
 		local reusable = previous ~= nil and previous.class == element.Class
 		local item: Item
 		local previousSpec: Spec? = nil
@@ -355,7 +525,10 @@ local function create(requested: string?)
 		item.element = element
 		item.key = spec.Key
 
+		local depsChanged = false
 		if not unchanged then
+			depsChanged = not sameDeps(item.deps, deps)
+			item.lastChange = frame
 			item.deps = deps
 			item.childElements = childElements
 			item.stamp = Graph.stamp()
@@ -425,6 +598,7 @@ local function create(requested: string?)
 			end
 		end
 		if listChanged then
+			item.lastChange = frame
 			for _, old in previousChildren do
 				layout:detach(node, old.node)
 				if not reused[old] then
@@ -436,27 +610,17 @@ local function create(requested: string?)
 			end
 		end
 		item.children = children
+		local latest = item.lastChange :: number
 		for _, child in children do
 			child.parent = item
+			if (child.lastChange :: number) > latest then
+				latest = child.lastChange :: number
+			end
 		end
+		item.lastChange = latest
 
-		local flow = spec.Layout or {}
-		-- A grid has real gaps. A flex box gets them as margins, which the Yoga port also understands.
-		local gap = if flow.Type == "Grid" then 0 else flow.Gap or 0
-		local edge = if isRow then 1 else 2
-		local lastFlow = 0
-		for index, child in children do
-			if not child.spec.Absolute then
-				lastFlow = index
-			end
-		end
-		for index, child in children do
-			local wanted = if not child.spec.Absolute and index < lastFlow then gap else 0
-			if wanted ~= child.appliedGap then
-				layout:margin(child.node, edge, wanted + endMargin(child.spec.Margin, isRow))
-				child.appliedGap = wanted
-			end
-		end
+		applyGaps(item, isRow)
+		finishSubtree(item, started, depsChanged or listChanged or flipped)
 		return item
 	end
 
@@ -586,6 +750,60 @@ local function create(requested: string?)
 		return minX, minY, maxX - minX, maxY - minY
 	end
 
+	local function sameArea(a: { number }?, b: { number }?): boolean
+		if a == nil or b == nil then
+			return a == b
+		end
+		return a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
+	end
+
+	local function sameParent(saved: { number }?, parent: Box?): boolean
+		if parent == nil or saved == nil then
+			return parent == nil and saved == nil
+		end
+		local radii = parent.Radii
+		return saved[1] == parent.X
+			and saved[2] == parent.Y
+			and saved[3] == parent.Width
+			and saved[4] == parent.Height
+			and saved[5] == parent.Smoothing
+			and saved[6] == radii[1]
+			and saved[7] == radii[2]
+			and saved[8] == radii[3]
+			and saved[9] == radii[4]
+	end
+
+	local function replay(saved: Reuse, list: any, clip: number?)
+		list:replay(saved.segment, clip)
+		Scene.replayed += 1
+		local hits = Scene.hits
+		local count = Scene.hitCount
+		for _, source in saved.hits do
+			count += 1
+			local hit = hits[count]
+			if hit == nil then
+				hit = {}
+				hits[count] = hit
+			end
+			hit.Matrix = nil
+			hit.Item = source.Item
+			hit.X = source.X
+			hit.Y = source.Y
+			hit.Width = source.Width
+			hit.Height = source.Height
+			hit.Radii = source.Radii
+			hit.Clip = source.Clip
+			hit.Target = source.Target
+		end
+		Scene.hitCount = count
+		for _, region in saved.drags do
+			table.insert(Scene.dragRegions, region)
+		end
+		for _, region in saved.excludes do
+			table.insert(Scene.dragExcludes, region)
+		end
+	end
+
 	local function paint(
 		item: Item,
 		list: any,
@@ -607,6 +825,38 @@ local function create(requested: string?)
 		local y = originY + buffer.readf32(layoutOut, at + 4)
 		local width = buffer.readf32(layoutOut, at + 8)
 		local height = buffer.readf32(layoutOut, at + 12)
+		local mine = false
+		local itemBase, clipBase, glyphBase, transformBase, hitBase, dragBase, excludeBase = 0, 0, 0, 0, 0, 0, 0
+		if Scene.reuse and not capturing and matrix == nil and (item.lastChange :: number) < frame then
+			local saved = item.reuse
+			if
+				saved
+				and saved.frame >= (item.lastChange :: number)
+				and saved.x == x
+				and saved.y == y
+				and saved.width == width
+				and saved.height == height
+				and saved.scale == scale
+				and saved.opacity == opacity
+				and saved.layerDepth == layerDepth
+				and saved.dragDepth == dragDepth
+				and saved.windowWidth == windowBounds[3]
+				and saved.windowHeight == windowBounds[4]
+				and item.lastY == y
+				and sameArea(saved.area, bounds)
+				and (spec.CornerRadius ~= "concentric" or sameParent(saved.parent, parent))
+			then
+				replay(saved, list, clip)
+				return
+			end
+			mine = true
+			capturing = true
+			unsafe = false
+			itemBase, clipBase, glyphBase, transformBase = list:mark()
+			hitBase = Scene.hitCount
+			dragBase = #Scene.dragRegions
+			excludeBase = #Scene.dragExcludes
+		end
 		if item.bounds == nil then
 			item.bounds = { X = x, Y = y, Width = width, Height = height }
 		else
@@ -617,6 +867,7 @@ local function create(requested: string?)
 		local own = ownMatrix(spec, x, y, width, height)
 		if own then
 			matrix = multiply(matrix, own)
+			unsafe = true
 		end
 		local transform = if matrix
 			then list:pushTransform(
@@ -628,6 +879,7 @@ local function create(requested: string?)
 				matrix[6] * scale
 			)
 			else nil
+		local originalOpacity = opacity
 		local isLayer = spec.Layer == true
 		if isLayer then
 			list:layerBegin({
@@ -651,6 +903,7 @@ local function create(requested: string?)
 		item.lastY = y
 		if moving then
 			Scene.motion = true
+			unsafe = true
 		end
 
 		local isDrag = spec.DragRegion == true
@@ -836,6 +1089,7 @@ local function create(requested: string?)
 			if type(image) == "string" then
 				image = Images.load(image)
 			end
+			unsafe = true
 			if image.Id ~= nil then
 				list:image({
 					X = x * scale,
@@ -967,6 +1221,69 @@ local function create(requested: string?)
 			contentWidth + buffer.readf32(layoutOut, at + 20),
 			contentHeight + buffer.readf32(layoutOut, at + 28)
 		)
+		if mine then
+			capturing = false
+			local _, _, _, transformsNow = list:mark()
+			if unsafe or transformsNow ~= transformBase or matrix ~= nil then
+				item.reuse = nil
+			else
+				local hits = {}
+				for index = hitBase + 1, Scene.hitCount do
+					local source = Scene.hits[index]
+					hits[#hits + 1] = {
+						Item = source.Item,
+						X = source.X,
+						Y = source.Y,
+						Width = source.Width,
+						Height = source.Height,
+						Radii = source.Radii,
+						Clip = source.Clip,
+						Target = source.Target,
+					}
+				end
+				local drags, excludes = {}, {}
+				for index = dragBase + 1, #Scene.dragRegions do
+					drags[#drags + 1] = Scene.dragRegions[index]
+				end
+				for index = excludeBase + 1, #Scene.dragExcludes do
+					excludes[#excludes + 1] = Scene.dragExcludes[index]
+				end
+				local parentValues = nil
+				if parent then
+					local parentRadii = parent.Radii
+					parentValues = {
+						parent.X,
+						parent.Y,
+						parent.Width,
+						parent.Height,
+						parent.Smoothing,
+						parentRadii[1],
+						parentRadii[2],
+						parentRadii[3],
+						parentRadii[4],
+					}
+				end
+				item.reuse = {
+					segment = list:capture(itemBase, clipBase, glyphBase),
+					frame = frame,
+					x = x,
+					y = y,
+					width = width,
+					height = height,
+					scale = scale,
+					opacity = originalOpacity,
+					area = if bounds then { bounds[1], bounds[2], bounds[3], bounds[4] } else nil,
+					layerDepth = layerDepth,
+					dragDepth = dragDepth,
+					windowWidth = windowBounds[3],
+					windowHeight = windowBounds[4],
+					parent = parentValues,
+					hits = hits,
+					drags = drags,
+					excludes = excludes,
+				}
+			end
+		end
 	end
 
 	local retained: { root: Item?, scale: number }? = nil
@@ -1000,6 +1317,8 @@ local function create(requested: string?)
 			Scene.reset()
 		end
 		currentScale = scale
+		frame += 1
+		capturing = false
 		if retained == nil then
 			layout = if kind == "yoga" or Clover.newLayout == nil
 				then YogaLayout.new(scale)

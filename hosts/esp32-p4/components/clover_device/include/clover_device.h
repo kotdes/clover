@@ -43,6 +43,11 @@ struct CloverArea {
     int32_t x0, y0, x1, y1;
 };
 
+enum class CloverPointer { Move, Down, Up };
+
+// Queues a finger for the next frame. x and y are pixels of the UI, time is in seconds.
+void clover_device_pointer(CloverDevice* device, CloverPointer kind, float x, float y, double time);
+
 int clover_device_frame(CloverDevice* device, double dt, uint16_t* frame, CloverArea* area = nullptr);
 
 struct CloverTimes {

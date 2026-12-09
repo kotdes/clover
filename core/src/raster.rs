@@ -1,6 +1,6 @@
 use alloc::{vec, vec::Vec};
 
-use libm::{ceilf, cosf, exp, fabsf, floorf, powf, roundf, sinf, sqrtf};
+use libm::{ceilf, cosf, exp, fabsf, floorf, powf, roundf, sinf};
 
 use crate::drawlist::{DrawList, Item, Kind, NONE, unpack};
 
@@ -23,6 +23,15 @@ pub trait Resources {
     /// `sub` holds the quarter-pixel offsets: x in bits 0 and 1, y in bits 2 and 3.
     fn glyph(&mut self, font: u32, glyph: u32, size: f32, sub: u8) -> Option<Bitmap<'_>>;
     fn picture(&mut self, id: u32) -> Option<Picture<'_>>;
+    /// How much of a glyph's coverage shows, for text that needs `power`. A host that draws many strips can
+    /// keep what this returns, because it depends only on `power`.
+    fn gamma(&mut self, power: f32) -> [f32; 256] {
+        gamma_curve(power)
+    }
+    /// Whether gradients are dithered, for a screen that has fewer than 8 bits for each colour.
+    fn dither(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -89,6 +98,39 @@ type Colour = [f32; 4];
 struct Surface {
     region: Region,
     pixels: Vec<[u8; 4]>,
+    dither: bool,
+}
+
+/// The 4 by 4 ordered dither pattern, from -0.5 to just under 0.5.
+fn dither_at(x: f32, y: f32) -> f32 {
+    const BAYER: [f32; 16] = [
+        0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0,
+    ];
+    let column = (round_down(x) & 3) as usize;
+    let row = (round_down(y) & 3) as usize;
+    (BAYER[row * 4 + column] + 0.5) / 16.0 - 0.5
+}
+
+/// The chip (the only RISC-V target) has a square root instruction, and its answer is the correctly rounded one that libm gives too.
+#[cfg(target_arch = "riscv32")]
+fn sqrtf(x: f32) -> f32 {
+    let root: f32;
+    // SAFETY: a single floating point instruction that touches no memory.
+    unsafe {
+        core::arch::asm!("fsqrt.s {0}, {1}", out(freg) root, in(freg) x, options(pure, nomem, nostack));
+    }
+    root
+}
+
+#[cfg(not(target_arch = "riscv32"))]
+fn sqrtf(x: f32) -> f32 {
+    libm::sqrtf(x)
+}
+
+/// `floorf(x) as i32`, without a library call.
+fn round_down(x: f32) -> i32 {
+    let truncated = x as i32;
+    if (truncated as f32) > x { truncated - 1 } else { truncated }
 }
 
 impl Surface {
@@ -100,6 +142,11 @@ impl Surface {
             (y - self.region.y0) as usize * self.region.width() + (x - self.region.x0) as usize;
         let target = &mut self.pixels[at];
         let keep = 1.0 - source[3];
+        if keep == 0.0 {
+            // Nothing shows through: what was below is multiplied by zero.
+            *target = source.map(|channel| (channel * 255.0 + 0.5).clamp(0.0, 255.0) as u8);
+            return;
+        }
         for channel in 0..4 {
             let value = source[channel] * 255.0 + f32::from(target[channel]) * keep;
             target[channel] = (value + 0.5).clamp(0.0, 255.0) as u8;
@@ -269,13 +316,31 @@ impl Shape {
 impl Shape {
     fn run(&self, y: f32, inset: f32) -> (f32, f32) {
         let [tl, tr, br, bl] = self.radii;
-        let (left, right) = if y - self.centre.1 > 0.0 {
-            (bl, br)
-        } else {
-            (tl, tr)
-        };
+        let lower = y - self.centre.1 > 0.0;
+        let (left, right) = if lower { (bl, br) } else { (tl, tr) };
         let limit = self.half.0.min(self.half.1);
-        let reach = |radius: f32| (radius * (1.0 + 0.35 * self.smoothing)).min(limit) + inset;
+        // How far in from the edge the pixels of this row stop depending on where along the row they are.
+        let reach = |radius: f32| {
+            let radius = (radius * (1.0 + 0.35 * self.smoothing)).min(limit);
+            if self.smoothing > 0.001 {
+                return radius + inset;
+            }
+            // How far this row is from the middle of the corner's circle, when it is level with the corner.
+            let across = if lower {
+                y - (self.centre.1 + self.half.1 - radius)
+            } else {
+                (self.centre.1 - self.half.1 + radius) - y
+            };
+            let safe = radius - inset;
+            if across <= 0.0 {
+                inset
+            } else if safe > across {
+                // Up to this circle's edge, inset, the pixels of the row are all inside the shape.
+                radius - sqrtf(safe * safe - across * across)
+            } else {
+                radius + inset
+            }
+        };
         (
             self.centre.0 - self.half.0 + reach(left),
             self.centre.0 + self.half.0 - reach(right),
@@ -376,6 +441,7 @@ fn each_flat(
     shape: &Shape,
     inset: f32,
     shade: impl Fn(f32, f32) -> Colour,
+    interior: Option<(impl Fn(f32, f32) -> Colour, impl Fn(f32, f32) -> bool)>,
 ) {
     let area = area.intersect(surface.region).intersect(clip.bounds);
     if area.is_empty() {
@@ -414,7 +480,21 @@ fn each_flat(
         for &cut in cuts.iter().chain([&end]) {
             let cut = cut.min(end);
             if cut > x {
-                surface.blend_span(x, cut, y, colour_at(x));
+                if let Some((filled, solid)) = &interior {
+                    // A gradient changes from pixel to pixel, but where the shape is fully there it is only the fill.
+                    let first = x as f32 + 0.5;
+                    if clip.at(first, py) == 1.0 && solid(first, py) {
+                        for column in x..cut {
+                            surface.blend(column, y, filled(column as f32 + 0.5, py));
+                        }
+                    } else {
+                        for column in x..cut {
+                            surface.blend(column, y, colour_at(column));
+                        }
+                    }
+                } else {
+                    surface.blend_span(x, cut, y, colour_at(x));
+                }
                 x = cut;
             }
         }
@@ -442,12 +522,8 @@ fn rect(surface: &mut Surface, list: &DrawList, item: &Item, clip: &Clipping, in
         (premultiplied(item.a), dx, dy, reach)
     });
     let area = placed_bounds(list, item, item.rect, 1.0);
-    let shade = |x: f32, y: f32| {
-        let distance = shape.distance(x, y);
-        let covered = coverage(distance, inverse.width);
-        if covered <= 0.0 {
-            return [0.0; 4];
-        }
+    let dither = surface.dither;
+    let filled = |x: f32, y: f32| {
         let mut base = fill;
         if let Some((end, dx, dy, reach)) = gradient {
             let along = (x - shape.centre.0) * dx + (y - shape.centre.1) * dy;
@@ -455,8 +531,23 @@ fn rect(surface: &mut Surface, list: &DrawList, item: &Item, clip: &Clipping, in
             for channel in 0..4 {
                 base[channel] = fill[channel] + (end[channel] - fill[channel]) * t;
             }
+            if dither {
+                // One step of a 5 or 6 bit channel, so that the steps of a long gradient blend into each other.
+                let noise = dither_at(x, y);
+                base[0] += noise * (8.0 / 255.0);
+                base[1] += noise * (4.0 / 255.0);
+                base[2] += noise * (8.0 / 255.0);
+            }
         }
-        let mut colour = scaled(base, covered);
+        base
+    };
+    let shade = |x: f32, y: f32| {
+        let distance = shape.distance(x, y);
+        let covered = coverage(distance, inverse.width);
+        if covered <= 0.0 {
+            return [0.0; 4];
+        }
+        let mut colour = scaled(filled(x, y), covered);
         if stroke_width > 0.0 {
             let inner = coverage(distance + stroke_width, inverse.width);
             let band = (covered - inner).max(0.0);
@@ -467,8 +558,14 @@ fn rect(surface: &mut Surface, list: &DrawList, item: &Item, clip: &Clipping, in
         }
         colour
     };
-    if item.transform() == 0 && gradient.is_none() {
-        each_flat(surface, area, clip, &shape, stroke_width + 1.0, shade);
+    if item.transform() == 0 {
+        let solid = |x: f32, y: f32| {
+            let distance = shape.distance(x, y);
+            coverage(distance, inverse.width) == 1.0
+                && (stroke_width <= 0.0 || coverage(distance + stroke_width, inverse.width) == 1.0)
+        };
+        let interior = gradient.is_some().then_some((filled, solid));
+        each_flat(surface, area, clip, &shape, stroke_width + 1.0, shade, interior);
     } else {
         each(surface, area, clip, inverse, shade);
     }
@@ -534,6 +631,13 @@ fn quarter(value: f32) -> (i32, i32) {
     }
 }
 
+pub fn gamma_curve(power: f32) -> [f32; 256] {
+    core::array::from_fn(|i| {
+        let alpha = i as f32 / 255.0;
+        if power == 1.0 { alpha } else { powf(alpha, power) }
+    })
+}
+
 fn text(
     surface: &mut Surface,
     list: &DrawList,
@@ -548,10 +652,7 @@ fn text(
     let light = ((luminance - 0.5) / 0.3).clamp(0.0, 1.0);
     let light = light * light * (3.0 - 2.0 * light);
     let power = 1.0 + (1.0 / 2.2 - 1.0) * light;
-    let curve: [f32; 256] = core::array::from_fn(|i| {
-        let alpha = i as f32 / 255.0;
-        if power == 1.0 { alpha } else { powf(alpha, power) }
-    });
+    let curve = resources.gamma(power);
     let transformed = item.transform() != 0;
     let first = item.a as usize;
     for glyph in &list.glyphs[first..first + item.b as usize] {
@@ -735,9 +836,11 @@ pub fn render(
     .map(|channel| (channel * 255.0 + 0.5) as u8);
     out.clear();
     out.resize(region.width() * region.height(), clear);
+    let dither = resources.dither();
     let mut stack = vec![Surface {
         region,
         pixels: core::mem::take(out),
+        dither,
     }];
     let mut layers: Vec<&Item> = Vec::new();
     let mut complete = true;
@@ -750,6 +853,7 @@ pub fn render(
                 stack.push(Surface {
                     region: own,
                     pixels: vec![[0; 4]; own.width() * own.height()],
+                    dither,
                 });
                 layers.push(item);
                 continue;

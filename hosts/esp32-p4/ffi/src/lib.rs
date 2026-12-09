@@ -10,7 +10,11 @@ use alloc::{boxed::Box, vec::Vec};
 
 pub use text::*;
 use text::{Aligned, Brush, Fonts, Painter};
-use core::{ffi::c_void, slice};
+use core::{
+    ffi::c_void,
+    slice,
+    sync::atomic::{AtomicI32, Ordering},
+};
 
 use clover_core::{
     damage::damage,
@@ -249,7 +253,7 @@ struct Strips<'a> {
     upright: *mut Aligned,
     frame: *mut u16,
     pixels: usize,
-    parts: u32,
+    next: AtomicI32,
 }
 
 unsafe extern "C" fn draw_strips(context: *mut c_void, part: u32) {
@@ -259,8 +263,11 @@ unsafe extern "C" fn draw_strips(context: *mut c_void, part: u32) {
     let (width, height) = strips.size;
     let frame = unsafe { slice::from_raw_parts_mut(strips.frame, strips.pixels) };
     let area = strips.area;
-    let first = area.y0 + strips.rows * part as i32;
-    for top in (first..area.y1).step_by((strips.rows * strips.parts as i32) as usize) {
+    loop {
+        let top = area.y0 + strips.rows * strips.next.fetch_add(1, Ordering::Relaxed);
+        if top >= area.y1 {
+            break;
+        }
         let region = Region::new(area.x0, top, area.x1, (top + strips.rows).min(area.y1));
         let mut brush = Brush {
             fonts: strips.fonts,
@@ -359,7 +366,7 @@ pub unsafe extern "C" fn clover_render(
         upright,
         frame: frame.as_mut_ptr(),
         pixels,
-        parts: if pair.is_some() { 2 } else { 1 },
+        next: AtomicI32::new(0),
     };
     let context = (&raw const strips).cast_mut().cast();
     match pair {

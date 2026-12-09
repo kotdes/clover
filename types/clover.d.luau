@@ -46,6 +46,7 @@ export type CloverHost = {
 	hotReload: any?,
 	testHost: any?,
 	layoutEngine: string?,
+	paintReuse: boolean?,
 	requestFrame: (() -> ())?,
 	requestFrameAfter: ((seconds: number) -> ())?,
 	exit: (() -> ())?,

@@ -532,6 +532,88 @@ function DrawList.backdropBlur(self: DrawList, props: BackdropBlurProps)
 	buffer.writeu32(items, at + Item.B, 0)
 end
 
+export type Segment = {
+	items: buffer,
+	clips: buffer,
+	glyphs: buffer,
+	itemCount: number,
+	clipBase: number,
+	glyphBase: number,
+}
+
+function DrawList.mark(self: DrawList): (number, number, number, number)
+	return self._itemCount, self._clipCount, self._glyphCount, self._transformCount
+end
+
+-- Copies what was added after a mark, so it can be added again somewhere else in a later frame.
+function DrawList.capture(
+	self: DrawList,
+	itemBase: number,
+	clipBase: number,
+	glyphBase: number
+): Segment
+	local itemBytes = (self._itemCount - itemBase) * Size.Item
+	local clipBytes = (self._clipCount - clipBase) * Size.Clip
+	local glyphBytes = (self._glyphCount - glyphBase) * Size.Glyph
+	local items = buffer.create(itemBytes)
+	buffer.copy(items, 0, self._items, itemBase * Size.Item, itemBytes)
+	local clips = buffer.create(clipBytes)
+	buffer.copy(clips, 0, self._clips, clipBase * Size.Clip, clipBytes)
+	local glyphs = buffer.create(glyphBytes)
+	buffer.copy(glyphs, 0, self._glyphs, glyphBase * Size.Glyph, glyphBytes)
+	return {
+		items = items,
+		clips = clips,
+		glyphs = glyphs,
+		itemCount = self._itemCount - itemBase,
+		clipBase = clipBase,
+		glyphBase = glyphBase,
+	}
+end
+
+-- Adds a captured segment again. Clip and glyph numbers are shifted to where they now start, and
+-- references to the clip that surrounded the segment are pointed at the one surrounding it now.
+function DrawList.replay(self: DrawList, segment: Segment, outer: number?)
+	local outerClip = outer or NONE
+	local clipShift = self._clipCount - segment.clipBase
+	local glyphShift = self._glyphCount - segment.glyphBase
+	local clipBase = segment.clipBase
+
+	local clipBytes = buffer.len(segment.clips)
+	local clipUsed = self._clipCount * Size.Clip
+	self._clips = grow(self._clips, clipUsed, clipUsed + clipBytes)
+	local clips = self._clips
+	buffer.copy(clips, clipUsed, segment.clips, 0, clipBytes)
+	for at = clipUsed + Clip.Parent, clipUsed + clipBytes - Size.Clip + Clip.Parent, Size.Clip do
+		local parent = buffer.readu32(clips, at)
+		buffer.writeu32(clips, at, if parent == NONE or parent < clipBase then outerClip else parent + clipShift)
+	end
+	self._clipCount += clipBytes // Size.Clip
+
+	local glyphBytes = buffer.len(segment.glyphs)
+	local glyphUsed = self._glyphCount * Size.Glyph
+	self._glyphs = grow(self._glyphs, glyphUsed, glyphUsed + glyphBytes)
+	buffer.copy(self._glyphs, glyphUsed, segment.glyphs, 0, glyphBytes)
+	self._glyphCount += glyphBytes // Size.Glyph
+
+	local itemBytes = buffer.len(segment.items)
+	local itemUsed = self._itemCount * Size.Item
+	self._items = grow(self._items, itemUsed, itemUsed + itemBytes)
+	local items = self._items
+	buffer.copy(items, itemUsed, segment.items, 0, itemBytes)
+	for at = itemUsed, itemUsed + itemBytes - Size.Item, Size.Item do
+		local kind = buffer.readu32(items, at + Item.Kind)
+		if kind ~= Kind.LayerEnd then
+			local clip = buffer.readu32(items, at + Item.Clip)
+			buffer.writeu32(items, at + Item.Clip, if clip == NONE or clip < clipBase then outerClip else clip + clipShift)
+			if kind == Kind.Text then
+				buffer.writeu32(items, at + Item.A, buffer.readu32(items, at + Item.A) + glyphShift)
+			end
+		end
+	end
+	self._itemCount += segment.itemCount
+end
+
 function DrawList.finish(self: DrawList): buffer
 	local clipBytes = self._clipCount * Size.Clip
 	local glyphBytes = self._glyphCount * Size.Glyph

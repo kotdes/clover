@@ -51,6 +51,7 @@ pub(crate) type Fonts = Vec<(Face<'static>, FontRef<'static>)>;
 pub(crate) struct Painter {
     context: ScaleContext,
     glyphs: BTreeMap<(u32, u32, u32, u8), Option<Raster>>,
+    curves: BTreeMap<u32, [f32; 256]>,
     pub(crate) band: Vec<[u8; 4]>,
 }
 
@@ -83,6 +84,18 @@ impl Resources for Brush<'_> {
             colour: raster.colour,
             data: &raster.data,
         })
+    }
+
+    fn gamma(&mut self, power: f32) -> [f32; 256] {
+        *self
+            .painter
+            .curves
+            .entry(power.to_bits())
+            .or_insert_with(|| clover_core::raster::gamma_curve(power))
+    }
+
+    fn dither(&self) -> bool {
+        true
     }
 
     fn picture(&mut self, _: u32) -> Option<Picture<'_>> {

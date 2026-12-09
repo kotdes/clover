@@ -8,3 +8,4 @@ CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 # Code and constants run from PSRAM, which is much faster than flash: on the board it cut a frame from 32 to 20 ms.
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_FREERTOS_HZ=1000

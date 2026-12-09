@@ -4,3 +4,4 @@ generated/
 sdkconfig
 sdkconfig.old
 ffi/target/
+managed_components/

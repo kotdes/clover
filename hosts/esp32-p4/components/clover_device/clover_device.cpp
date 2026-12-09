@@ -3,13 +3,24 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <string>
 
 #include "Luau/Common.h"
 #include "clover_core.h"
 #include "lualib.h"
 
+struct PointerEvent {
+    CloverPointer kind;
+    float x;
+    float y;
+    double time;
+};
+
 struct CloverDevice {
+    PointerEvent pointers[16];
+    uint32_t pointer_count;
+    uint32_t buttons;
     lua_State* state;
     CloverConfig config;
     int frame_function;
@@ -35,6 +46,7 @@ CloverDevice* device_of(lua_State* L) {
 
 std::string resolve(const std::string& from, const std::string& wanted) {
     if (wanted.rfind("@clover/", 0) == 0) return wanted.substr(8);
+    if (wanted.rfind("@pantheon", 0) == 0) return "pantheon" + wanted.substr(9);
     std::string path = from.substr(0, from.find_last_of('/') == std::string::npos ? 0 : from.find_last_of('/'));
     size_t start = 0;
     while (start <= wanted.size()) {
@@ -62,9 +74,10 @@ void load_module(lua_State* L, const char* name) {
     }
     lua_pop(L, 1);
     const CloverConfig& config = device_of(L)->config;
+    const std::string folder = std::string(name) + "/init";
     for (size_t index = 0; index < config.module_count; index++) {
         const CloverModule& module = config.modules[index];
-        if (strcmp(module.name, name) != 0) continue;
+        if (strcmp(module.name, name) != 0 && strcmp(module.name, folder.c_str()) != 0) continue;
         const std::string chunk = std::string("=") + name;
         if (luau_load(L, chunk.c_str(), reinterpret_cast<const char*>(module.bytecode), module.size, 0) != 0) {
             lua_error(L);
@@ -306,6 +319,13 @@ int load_font(lua_State* L) {
     luaL_error(L, "there is no font \"%s\" in the firmware", name);
 }
 
+// Icons are SVG on the desktop. The device has no way to draw them yet, so each gets a number that no font has.
+int load_icon(lua_State* L) {
+    static int next = 1000;
+    lua_pushinteger(L, next++);
+    return 1;
+}
+
 void push_offsets(lua_State* L, const uint32_t* offsets, size_t count) {
     lua_createtable(L, static_cast<int>(count), 0);
     for (size_t index = 0; index < count; index++) {
@@ -418,9 +438,13 @@ int open_clover(lua_State* L) {
     lua_setfield(L, -2, "window");
     lua_pushstring(L, "native");
     lua_setfield(L, -2, "layoutEngine");
+    lua_pushboolean(L, getenv("CLOVER_NOREUSE") == nullptr);
+    lua_setfield(L, -2, "paintReuse");
     set_function(L, "newLayout", new_layout);
     set_function(L, "shape", shape);
     set_function(L, "loadFont", load_font);
+    set_function(L, "loadIcon", load_icon);
+    set_function(L, "loadIconSvg", load_icon);
     lua_setglobal(L, "Clover");
 
     lua_pushcfunction(L, require_module, "require");
@@ -447,7 +471,7 @@ void release(CloverDevice* device) {
 
 CloverDevice* clover_device_start(const CloverConfig& config) {
     match_compiler_flags();
-    CloverDevice* device = new CloverDevice{nullptr, config, 0, clover_text_new(), new int32_t[config.font_count], {0, 0}};
+    CloverDevice* device = new CloverDevice{{}, 0, 0, nullptr, config, 0, clover_text_new(), new int32_t[config.font_count], {0, 0}};
     for (size_t index = 0; index < config.font_count; index++) device->font_ids[index] = -1;
     clover_text_set_turn(device->text, config.turn);
     clover_text_set_pair(device->text, config.pair);
@@ -466,6 +490,14 @@ CloverDevice* clover_device_start(const CloverConfig& config) {
     return device;
 }
 
+void clover_device_pointer(CloverDevice* device, CloverPointer kind, float x, float y, double time) {
+    if (device->pointer_count == std::size(device->pointers)) {
+        if (kind == CloverPointer::Move) return;
+        device->pointer_count--;
+    }
+    device->pointers[device->pointer_count++] = {kind, x, y, time};
+}
+
 int clover_device_frame(CloverDevice* device, double dt, uint16_t* frame, CloverArea* area) {
     lua_State* L = device->state;
     const auto now = [device]() { return device->config.clock ? device->config.clock() : 0; };
@@ -473,7 +505,23 @@ int clover_device_frame(CloverDevice* device, double dt, uint16_t* frame, Clover
     lua_settop(L, 0);
     lua_getref(L, device->frame_function);
     lua_pushnumber(L, dt);
-    lua_newtable(L);
+    lua_createtable(L, device->pointer_count, 0);
+    for (uint32_t index = 0; index < device->pointer_count; index++) {
+        const PointerEvent& pointer = device->pointers[index];
+        if (pointer.kind != CloverPointer::Move) device->buttons = pointer.kind == CloverPointer::Down ? 1 : 0;
+        lua_createtable(L, 0, 6);
+        lua_pushstring(L, pointer.kind == CloverPointer::Move   ? "PointerMove"
+                          : pointer.kind == CloverPointer::Down ? "PointerDown"
+                                                                : "PointerUp");
+        lua_setfield(L, -2, "Kind");
+        set_number(L, "X", pointer.x / device->config.scale);
+        set_number(L, "Y", pointer.y / device->config.scale);
+        set_number(L, "Time", pointer.time);
+        set_number(L, "Buttons", device->buttons);
+        if (pointer.kind != CloverPointer::Move) set_number(L, "Button", 1);
+        lua_rawseti(L, -2, index + 1);
+    }
+    device->pointer_count = 0;
     if (lua_pcall(L, 2, 1, 0) != 0) {
         printf("Luau error: %s\n", lua_tostring(L, -1));
         return -1;

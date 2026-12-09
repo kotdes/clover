@@ -72,8 +72,16 @@ int main(int argc, char** argv) {
     turn_into = turned.data();
     turn_stride = height;
     long changed = 0;
+    // CLOVER_TAP="x y" touches that pixel of the UI at step 30 and lifts at step 31.
+    float tap_x = 0, tap_y = 0;
+    const char* tap_text = getenv("CLOVER_TAP");
+    const bool tap = tap_text && sscanf(tap_text, "%f %f", &tap_x, &tap_y) == 2;
     for (int step = 0; step < steps; step++) {
         CloverArea area;
+        if (tap && (step == 30 || step == 31)) {
+            for (CloverDevice* device : {panel, whole})
+                clover_device_pointer(device, step == 30 ? CloverPointer::Down : CloverPointer::Up, tap_x, tap_y, step);
+        }
         const int result = clover_device_frame(panel, 1.0 / 60, turned.data(), &area);
         if (result < 0 || clover_device_frame(whole, 1.0 / 60, full.data()) < 0) return 1;
         if (result == 1 && step > 0) changed += static_cast<long>(area.x1 - area.x0) * (area.y1 - area.y0);

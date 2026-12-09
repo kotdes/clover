@@ -2,10 +2,12 @@ local App = require("@clover/ui/app")
 local Color3 = require("@clover/draw/color3")
 local Elements = require("@clover/ui/elements")
 local Fonts = require("@clover/ui/fonts")
+local State = require("@clover/state/state")
 
 local Frame = Elements.Frame
 local Text = Elements.Text
 local Children = Elements.Children
+local OnEvent = Elements.OnEvent
 
 Fonts.add("Allo", "../../../assets/fonts/Allo-Regular.otf")
 Fonts.add("Allo Medium", "../../../assets/fonts/Allo-Medium.otf")
@@ -68,16 +70,23 @@ return App.mount(function(scope)
 
 	local content = {}
 	for index, task in tasks do
+		local done = scope:Value(false)
 		content[index] = Frame({
 			Size = { "100%", 48 },
 			Padding = 16,
 			CornerRadius = 12,
 			BackgroundColor3 = Colors.SurfaceBright,
 			Layout = { Direction = "Row", Gap = 12, AlignItems = "Center" },
+			[OnEvent("Click")] = function()
+				done:set(not State.peek(done))
+			end,
 			[Children] = {
 				Frame({
 					Size = { 16, 16 },
 					CornerRadius = 4,
+					BackgroundColor3 = scope:Computed(function(use)
+						return if use(done) then Colors.Blue else nil
+					end),
 					Outline = { Color3 = Colors.Outline, Thickness = 1 },
 				}),
 				label(task.label, 14, Colors.OnSurface),

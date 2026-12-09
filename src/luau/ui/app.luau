@@ -99,8 +99,24 @@ function App.mount(
 		{}
 	local clock = 0
 	local scene = Scene.new()
+	scene.reuse = Clover ~= nil and Clover.paintReuse == true
 	local input = Input.new(scene)
 	local a11y = A11y.new()
+	local a11yStale = false
+	local function syncA11y()
+		if Clover ~= nil and Clover.a11y ~= nil then
+			a11y:sync(scene, input.focused)
+			a11yStale = false
+		else
+			a11yStale = true
+		end
+	end
+	local function flushA11y()
+		if a11yStale then
+			a11yStale = false
+			a11y:sync(scene, input.focused)
+		end
+	end
 	System.on("AccessibilityAction", function(event)
 		a11y:handleAction(input, event)
 	end)
@@ -131,9 +147,11 @@ function App.mount(
 			input:setFocusTrap(target)
 		end,
 		a11yTree = function()
+			flushA11y()
 			return a11y.tree
 		end,
 		announcements = function()
+			flushA11y()
 			return a11y.announcements
 		end,
 		every = function(seconds, callback)
@@ -341,7 +359,7 @@ function App.mount(
 			local focusChanged = input.focused ~= lastFocused
 			lastFocused = input.focused
 			if focusChanged or not animating or (clock - lastA11ySync) >= 0.25 then
-				a11y:sync(scene, input.focused)
+				syncA11y()
 				lastA11ySync = clock
 				a11yPending = false
 			else
@@ -354,7 +372,7 @@ function App.mount(
 			end
 		elseif input.focused ~= lastFocused or (a11yPending and not (State.isAnimating() or Frames.active())) then
 			lastFocused = input.focused
-			a11y:sync(scene, input.focused)
+			syncA11y()
 			lastA11ySync = clock
 			a11yPending = false
 		end
