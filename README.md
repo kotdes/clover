@@ -5,11 +5,11 @@
   </picture>
 </h1>
 
-Because Luau should be making your UI.
+Because Luau should be making your UI. See [About Clover](ABOUT.md) for more information.
 
 ## What
 
-Clover is an opinionated, declarative and GPU-first UI runtime for Luau with a Rust-based host.
+Clover is an opinionated, declarative and GPU-first UI runtime for Luau with a Rust-based host. Documentation will be added as the project matures.
 
 ## How
 
@@ -26,12 +26,12 @@ clover <script.luau|script.luac> [--watch] [--snapshot out.png [--software] [--s
 clover compile <source-directory> <output-directory>
 ```
 
-`compile` emits optimized `.luac` bytecode (via Luau's compiler at optimization level 2 with debug metadata stripped) and copies
-non-Luau files unchanged.
+`compile` will export optimised `.luac` bytecode (via Luau's compiler, using optimization level 2 with debug metadata stripped) and copy non-Luau files unchanged.
 
 ## Who
 
 Ben Ku (kitsuu-ne) <git@benku.design> - https://www.benku.design for KotDes Labs.
+7kayoh <git@7kayoh.net> - https://7kayoh.net for KotDes Labs.
 
 ## License
 
