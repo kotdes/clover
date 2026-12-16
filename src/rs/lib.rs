@@ -518,7 +518,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
         }
-        #[cfg(target_os = "android")]
+            #[cfg(target_os = "android")]
         if self.window.is_none() {
             self.tick_hidden(event_loop);
         }
@@ -1394,6 +1394,72 @@ fn run_script(extensions: Rc<Vec<Box<dyn script::Extension>>>) -> Result<(), Str
     let event_loop = EventLoop::<UserEvent>::with_user_event()
         .build()
         .map_err(|err| err.to_string())?;
+    run_window(args, extensions, fonts, images, event_loop)
+}
+
+#[cfg(target_os = "android")]
+pub fn run_android(
+    app: winit::platform::android::activity::AndroidApp,
+    script: PathBuf,
+    library: PathBuf,
+    data: PathBuf,
+    extensions: Vec<Box<dyn script::Extension>>,
+) -> Result<(), String> {
+    use winit::platform::android::EventLoopBuilderExtAndroid;
+
+    let _ = platform::DATA_DIR.set(data);
+    let _ = script::LIBRARY_DIR.set(library);
+    let _ = ANDROID.set(app.clone());
+    let event_loop = EventLoop::<UserEvent>::with_user_event()
+        .with_android_app(app)
+        .build()
+        .map_err(|err| err.to_string())?;
+    run_phone(script, extensions, event_loop)
+}
+
+#[cfg(target_os = "ios")]
+pub fn run_ios(
+    script: PathBuf,
+    library: PathBuf,
+    extensions: Vec<Box<dyn script::Extension>>,
+) -> Result<(), String> {
+    let _ = script::LIBRARY_DIR.set(library);
+    chrome::register_scene_delegate();
+    let event_loop = EventLoop::<UserEvent>::with_user_event()
+        .build()
+        .map_err(|err| err.to_string())?;
+    run_phone(script, extensions, event_loop)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn run_phone(
+    script: PathBuf,
+    extensions: Vec<Box<dyn script::Extension>>,
+    event_loop: EventLoop<UserEvent>,
+) -> Result<(), String> {
+    let args = Args {
+        script,
+        snapshot: None,
+        software: false,
+        size: (960, 640),
+        scale: 1.0,
+        time: 0.0,
+        warmup: 0,
+        replay: None,
+        bench: None,
+        run: false,
+        watch: false,
+    };
+    run_window(args, Rc::new(extensions), Rc::default(), Rc::default(), event_loop)
+}
+
+fn run_window(
+    args: Args,
+    extensions: Rc<Vec<Box<dyn script::Extension>>>,
+    fonts: Rc<RefCell<Fonts>>,
+    images: Rc<RefCell<Images>>,
+    event_loop: EventLoop<UserEvent>,
+) -> Result<(), String> {
     let system = System::new(event_loop.create_proxy());
     let watch_paths = Arc::new(Mutex::new(HashSet::new()));
     let reload_store: script::ReloadStore = Rc::new(RefCell::new(HashMap::new()));
