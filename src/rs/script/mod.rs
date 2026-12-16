@@ -456,6 +456,7 @@ fn register_chrome(lua: &Lua, window: &Table, requests: &Requests) -> mlua::Resu
     Ok(())
 }
 
+#[allow(unexpected_cfgs)]
 fn clover_luau_dir() -> std::path::PathBuf {
     if let Ok(dir) = std::env::var("CLOVER_LUAU") {
         return dir.into();
@@ -463,7 +464,10 @@ fn clover_luau_dir() -> std::path::PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(contents) = exe.parent().and_then(Path::parent) {
             let candidate = contents.join("Resources/clover/luau");
-            if candidate.join("ui/app.luau").is_file() {
+            if ["ui/app.luac", "ui/app.luau"]
+                .iter()
+                .any(|file| candidate.join(file).is_file())
+            {
                 return candidate;
             }
         }
@@ -474,9 +478,12 @@ fn clover_luau_dir() -> std::path::PathBuf {
             }
         }
     }
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/luau");
-    if source.join("ui/app.luau").is_file() {
-        return source;
+    #[cfg(not(clover_bundle))]
+    {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/luau");
+        if source.join("ui/app.luau").is_file() {
+            return source;
+        }
     }
     std::path::PathBuf::from("src/luau")
 }
