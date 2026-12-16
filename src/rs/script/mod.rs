@@ -1,3 +1,4 @@
+pub(crate) mod library;
 pub mod package;
 pub mod require;
 pub mod watch;
@@ -473,11 +474,17 @@ fn clover_luau_dir() -> std::path::PathBuf {
             }
         }
     }
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/luau");
-    if source.join("ui/app.luau").is_file() {
-        return source;
+    #[cfg(debug_assertions)]
+    {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/luau");
+        if source.join("ui/app.luau").is_file() {
+            return source;
+        }
     }
-    std::path::PathBuf::from("src/luau")
+    library::unpack().unwrap_or_else(|err| {
+        eprintln!("[clover] cannot unpack the Luau modules: {err}");
+        PathBuf::from("src/luau")
+    })
 }
 
 fn install_require(

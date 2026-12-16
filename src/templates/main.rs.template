@@ -1,0 +1,20 @@
+use clover::script::{Context, Extension};
+
+struct Native;
+
+impl Extension for Native {
+    fn register(&self, context: &Context) -> mlua::Result<()> {
+        let table = context.lua.create_table()?;
+        table.set(
+            "add",
+            context
+                .lua
+                .create_function(|_, (a, b): (f64, f64)| Ok(a + b))?,
+        )?;
+        context.clover.set("native", table)
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    clover::run(vec![Box::new(Native)])
+}

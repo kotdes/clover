@@ -8,6 +8,9 @@ pub mod text;
 pub use platform::{a11y, chrome, menus, system};
 pub use render::{atlas, drawlist, gpu, images};
 pub use script::{package, require, watch};
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod new;
 pub use text::fonts;
 
 use std::{
@@ -36,7 +39,7 @@ use input::{InputEvent, Kind, Modifiers};
 use script::{ImeRequest, Script, Window as WindowInfo};
 use system::{System, UserEvent};
 
-const USAGE: &str = "usage: clover <script.luau|script.luac> [--watch] [--snapshot out.png [--software] [--size WxH] [--scale N] [--time T] [--warmup N] [--replay events.txt] | --bench N [--software] | --run]\n       clover compile <source-directory> <output-directory>";
+const USAGE: &str = "usage: clover <script.luau|script.luac> [--watch] [--snapshot out.png [--software] [--size WxH] [--scale N] [--time T] [--warmup N] [--replay events.txt] | --bench N [--software] | --run]\n       clover compile <source-directory> <output-directory>\n       clover new [directory]\n       clover prepare [directory]";
 
 struct Args {
     script: PathBuf,
@@ -1197,6 +1200,19 @@ fn run_script(extensions: Rc<Vec<Box<dyn script::Extension>>>) -> Result<(), Str
             std::path::Path::new(&command[1]),
             std::path::Path::new(&command[2]),
         );
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if command.first().map(String::as_str) == Some("new") {
+        return new::run(&command[1..]);
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if command.first().map(String::as_str) == Some("prepare") {
+        if command.len() > 2 {
+            return Err("usage: clover prepare [directory]".into());
+        }
+        let directory = command.get(1).map_or(".", String::as_str);
+        return new::prepare(std::path::Path::new(directory));
     }
 
     let args = parse_args()?;
