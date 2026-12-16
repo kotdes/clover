@@ -230,6 +230,11 @@ impl FrameStats {
     }
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+const HIDDEN_STEP: Duration = Duration::from_millis(200);
+#[cfg(any(target_os = "android", target_os = "ios"))]
+const HIDDEN_IDLE: Duration = Duration::from_millis(500);
+
 struct App {
     script: Script,
     script_path: PathBuf,
@@ -246,6 +251,10 @@ struct App {
     images: Rc<RefCell<Images>>,
     window: Option<Arc<Window>>,
     gpu: Option<Gpu>,
+    #[cfg(target_os = "android")]
+    surface: Option<wgpu::SurfaceConfiguration>,
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    info: Option<WindowInfo>,
     last: Instant,
     started: Instant,
     shown: Option<DrawList>,
@@ -292,6 +301,35 @@ impl App {
         if let Some(window) = &self.window {
             window.request_redraw();
         }
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    fn tick_hidden(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(info) = self.info.clone() else {
+            return;
+        };
+        let now = Instant::now();
+        let dt = now.duration_since(self.last).as_secs_f64().min(1.0);
+        self.last = now;
+        let events = std::mem::take(&mut self.pending);
+        match self.script.frame(dt, &info, &events) {
+            Ok(Some(list)) => {
+                self.shown = Some(list);
+                self.unshown = true;
+            }
+            Ok(None) => {}
+            Err(err) => eprintln!("[clover] runtime error while hidden:\n{err}"),
+        }
+        let wait = if self.script.requests.take_frame() {
+            HIDDEN_STEP
+        } else {
+            self.script.requests.take_after().map_or(HIDDEN_IDLE, |seconds| {
+                Duration::try_from_secs_f64(seconds)
+                    .unwrap_or_default()
+                    .clamp(HIDDEN_STEP, HIDDEN_IDLE)
+            })
+        };
+        event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + wait));
     }
 
     fn apply_geometry(&mut self, window: &Window) -> bool {
@@ -444,7 +482,7 @@ impl App {
 }
 
 impl ApplicationHandler<UserEvent> for App {
-    fn user_event(&mut self, _: &ActiveEventLoop, event: UserEvent) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::Host(host) => self.queue(Kind::Host(host)),
             UserEvent::Reload => self.reload(),
@@ -480,10 +518,17 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
         }
+        #[cfg(target_os = "android")]
+        if self.window.is_none() {
+            self.tick_hidden(event_loop);
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = event_loop;
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() {
+        if let Some(window) = &self.window {
+            window.request_redraw();
             return;
         }
         let attributes = Window::default_attributes().with_title("Clover");
@@ -508,18 +553,33 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
         };
-        match Gpu::window(
-            window.clone(),
-            self.fonts.clone(),
-            self.images.clone(),
-            transparent,
-        ) {
-            Ok(gpu) => self.gpu = Some(gpu),
-            Err(err) => {
-                self.fail(event_loop, &format!("cannot start the renderer: {err}"));
-                return;
+        #[cfg(target_os = "android")]
+        let kept = self.gpu.as_mut().zip(self.surface.take());
+        #[cfg(not(target_os = "android"))]
+        let kept: Option<()> = None;
+        match kept {
+            #[cfg(target_os = "android")]
+            Some((gpu, config)) => {
+                if let Err(err) = gpu.attach(window.clone(), config) {
+                    self.fail(event_loop, &format!("cannot start the renderer: {err}"));
+                    return;
+                }
             }
+            _ => match Gpu::window(
+                window.clone(),
+                self.fonts.clone(),
+                self.images.clone(),
+                transparent,
+            ) {
+                Ok(gpu) => self.gpu = Some(gpu),
+                Err(err) => {
+                    self.fail(event_loop, &format!("cannot start the renderer: {err}"));
+                    return;
+                }
+            },
         }
+        #[cfg(target_os = "ios")]
+        chrome::join_scene(&window);
         self.system.set_window(window.clone());
         if self
             .script
@@ -539,11 +599,42 @@ impl ApplicationHandler<UserEvent> for App {
         self.window = Some(window);
     }
 
+    #[cfg(target_os = "android")]
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        self.surface = self.gpu.as_mut().and_then(Gpu::detach);
+        self.window = None;
+        self.settle_redraws = 4;
+        self.unshown = true;
+        event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + HIDDEN_STEP));
+    }
+
+    #[cfg(target_os = "ios")]
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + HIDDEN_STEP));
+    }
+
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
         if let StartCause::ResumeTimeReached { .. } = cause {
             event_loop.set_control_flow(ControlFlow::Wait);
+            #[cfg(not(target_os = "ios"))]
             if let Some(window) = &self.window {
                 window.request_redraw();
+            }
+            #[cfg(target_os = "android")]
+            if self.window.is_none() {
+                self.tick_hidden(event_loop);
+            }
+            #[cfg(target_os = "ios")]
+            match chrome::application_state() {
+                2 => self.tick_hidden(event_loop),
+                state => {
+                    if let Some(window) = &self.window {
+                        window.request_redraw();
+                    }
+                    if state != 0 {
+                        event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + HIDDEN_STEP));
+                    }
+                }
             }
         }
     }
@@ -819,6 +910,10 @@ impl ApplicationHandler<UserEvent> for App {
                     a11y,
                     accent: chrome::accent_color(),
                 };
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                {
+                    self.info = Some(info.clone());
+                }
                 let events = std::mem::take(&mut self.pending);
                 let started = Instant::now();
                 let outcome = self.script.frame(dt, &info, &events);
@@ -868,7 +963,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 if self.settle_redraws > 0 {
                     self.settle_redraws -= 1;
-                    window.request_redraw();
+                    next_frame(event_loop, &window);
                     return;
                 }
                 if !presented {
@@ -880,7 +975,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 if !self.script.on_demand {
                     if draw {
-                        window.request_redraw();
+                        next_frame(event_loop, &window);
                     } else {
                         event_loop.set_control_flow(ControlFlow::WaitUntil(
                             now + Duration::from_secs_f64(period),
@@ -892,7 +987,10 @@ impl ApplicationHandler<UserEvent> for App {
                     let spacing = if draw { 0.7 } else { 1.0 };
                     let earliest = now + Duration::from_secs_f64(period * spacing);
                     if Instant::now() >= earliest {
-                        window.request_redraw();
+                        next_frame(event_loop, &window);
+                        if cfg!(target_os = "ios") {
+                            return;
+                        }
                     } else {
                         event_loop.set_control_flow(ControlFlow::WaitUntil(earliest));
                         return;
@@ -914,6 +1012,19 @@ impl ApplicationHandler<UserEvent> for App {
             }
             _ => {}
         }
+    }
+}
+
+fn next_frame(event_loop: &ActiveEventLoop, window: &Window) {
+    #[cfg(target_os = "ios")]
+    {
+        let _ = window;
+        event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(2)));
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = event_loop;
+        window.request_redraw();
     }
 }
 
@@ -1329,6 +1440,10 @@ fn run_script(extensions: Rc<Vec<Box<dyn script::Extension>>>) -> Result<(), Str
         images,
         window: None,
         gpu: None,
+        #[cfg(target_os = "android")]
+        surface: None,
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        info: None,
         last: Instant::now(),
         started: Instant::now(),
         shown: None,

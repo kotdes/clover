@@ -28,6 +28,7 @@ use crate::{
     input::{self, InputEvent},
 };
 
+#[derive(Clone)]
 pub struct Window {
     pub width: u32,
     pub height: u32,
