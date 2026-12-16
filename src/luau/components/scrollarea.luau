@@ -30,7 +30,7 @@ export type Props = {
 	Smooth: boolean?,
 	Inertia: boolean?,
 	Keyboard: boolean?,
-	ClipsDescendants: boolean?,
+	ClipsDescendants: any?,
 	ScrollOffset: any?,
 	OnScroll: ((number) -> ())?,
 	SpringSpeed: number?,
@@ -487,6 +487,13 @@ local function ScrollArea(scope: any, props: Props)
 	local fade = props.EdgeFade or 0
 	local fadeColor = props.EdgeFadeColor
 	local edges = {}
+	local edged = scope:Computed(function(use)
+		local clips = props.ClipsDescendants
+		if State.isState(clips) then
+			return use(clips) == true
+		end
+		return clips ~= false
+	end)
 	if fade > 0 and fadeColor ~= nil then
 		local tone = scope:Computed(function(use)
 			return use(fadeColor)
@@ -510,6 +517,7 @@ local function ScrollArea(scope: any, props: Props)
 					return { Color3 = use(tone), Transparency = 1, Angle = 90 }
 				end),
 				PointerEvents = "None",
+				Visible = edged,
 			})
 		)
 		table.insert(
@@ -529,6 +537,7 @@ local function ScrollArea(scope: any, props: Props)
 					return { Color3 = use(tone), Transparency = 1 - strength(use, false), Angle = 90 }
 				end),
 				PointerEvents = "None",
+				Visible = edged,
 			})
 		)
 	end
@@ -541,7 +550,7 @@ local function ScrollArea(scope: any, props: Props)
 
 	return Frame({
 		Size = props.Size or { "fill", "fill" },
-		ClipsDescendants = props.ClipsDescendants ~= false,
+		ClipsDescendants = if props.ClipsDescendants == nil then true else props.ClipsDescendants,
 		Layout = { Direction = "Column" },
 		Focusable = keyboard,
 		Role = "ScrollArea",
