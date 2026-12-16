@@ -12,6 +12,7 @@ Events.Aliases = {
 	ContextMenu = { "ContextMenu", "MouseButton2Click" },
 	Scroll = { "Scroll", "InputChanged" },
 	Pinch = { "Pinch" },
+	Fling = { "Fling" },
 	KeyDown = { "KeyDown", "InputBegan" },
 	KeyUp = { "KeyUp", "InputEnded" },
 	TextInput = { "TextInput" },

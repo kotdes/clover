@@ -463,13 +463,15 @@ local function TextBox(scope: any, props: Props)
 		end
 		local copyable = first ~= last and mask == nil
 		local editable = props.ReadOnly ~= true
+		local platform = Clover.system and Clover.system.Platform
+		local touch = platform == "android" or platform == "ios"
 		local shown = System.showContextMenu({
 			{ Role = "Cut", Enabled = copyable and editable },
 			{ Role = "Copy", Enabled = copyable },
 			{ Role = "Paste", Enabled = editable },
 			{ Separator = true },
 			{ Role = "SelectAll" },
-		})
+		}, if touch then event.X else nil, if touch then event.Y else nil)
 		if shown then
 			event:PreventDefault()
 			event:StopPropagation()

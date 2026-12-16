@@ -564,10 +564,22 @@ local function ScrollArea(scope: any, props: Props)
 			local current = peek(target)
 			local movable = (delta > 0 and current < maxScroll() - 0.5)
 				or (delta < 0 and current > 0.5)
-			scrollBy(delta)
+			if event.Unit == "Touch" then
+				scrollTo(current + delta)
+			else
+				scrollBy(delta)
+			end
 			if movable then
 				event:StopPropagation()
 			end
+		end,
+		[OnEvent("Fling")] = function(event)
+			if maxScroll() <= 0.5 then
+				return
+			end
+			bumpActivity()
+			velocity:set(if inertia then event.DeltaY else 0)
+			event:StopPropagation()
 		end,
 		[OnEvent("KeyDown")] = if keyboard then onKey else nil,
 		[Children] = parts,

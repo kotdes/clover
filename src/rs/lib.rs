@@ -23,7 +23,7 @@ use std::{
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalPosition, LogicalSize},
-    event::{Ime, MouseScrollDelta, StartCause, WindowEvent},
+    event::{Ime, MouseScrollDelta, StartCause, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     window::{Window, WindowId},
 };
@@ -208,6 +208,7 @@ struct App {
     pending: Vec<InputEvent>,
     modifiers: Modifiers,
     buttons: u32,
+    finger: Option<u64>,
     pointer: Option<(f64, f64)>,
     ime_on: bool,
     composing: bool,
@@ -579,6 +580,27 @@ impl ApplicationHandler<UserEvent> for App {
                     y,
                     button: number,
                     pressed,
+                });
+            }
+            WindowEvent::Touch(touch) => {
+                let phase = match touch.phase {
+                    TouchPhase::Started if self.finger.is_none() => {
+                        self.finger = Some(touch.id);
+                        "Start"
+                    }
+                    _ if self.finger != Some(touch.id) => return,
+                    TouchPhase::Started | TouchPhase::Moved => "Move",
+                    TouchPhase::Ended => "End",
+                    TouchPhase::Cancelled => "Cancel",
+                };
+                if matches!(phase, "End" | "Cancel") {
+                    self.finger = None;
+                }
+                let position = touch.location.to_logical::<f64>(scale);
+                self.queue(Kind::Touch {
+                    phase,
+                    x: position.x,
+                    y: position.y,
                 });
             }
             WindowEvent::MouseWheel { delta, .. } => {
@@ -1269,6 +1291,7 @@ fn run_script(extensions: Rc<Vec<Box<dyn script::Extension>>>) -> Result<(), Str
         pending: Vec::new(),
         modifiers: Modifiers::default(),
         buttons: 0,
+        finger: None,
         pointer: None,
         ime_on: false,
         composing: false,

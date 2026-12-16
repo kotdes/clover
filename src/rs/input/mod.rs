@@ -41,6 +41,11 @@ pub enum Kind {
         pressed: bool,
     },
     PointerLeave,
+    Touch {
+        phase: &'static str,
+        x: f64,
+        y: f64,
+    },
     Scroll {
         x: f64,
         y: f64,
@@ -195,6 +200,12 @@ impl InputEvent {
                 table.set("Button", *button)?;
             }
             Kind::PointerLeave => table.set("Kind", "PointerLeave")?,
+            Kind::Touch { phase, x, y } => {
+                table.set("Kind", "Touch")?;
+                table.set("Phase", *phase)?;
+                table.set("X", *x)?;
+                table.set("Y", *y)?;
+            }
             Kind::Scroll { x, y, dx, dy, line } => {
                 table.set("Kind", "Scroll")?;
                 table.set("X", *x)?;
