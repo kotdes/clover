@@ -11,7 +11,7 @@ Because Luau should be making your UI. See [Documentation](./docs/index.md) for 
 
 ## What
 
-Clover is a UI runtime for Luau that lets you build native desktop apps.
+Clover is a UI runtime for Luau that lets you build apps. If you have used Fusion on Roblox, you will feel at home.
 
 ## How
 
