@@ -39,7 +39,10 @@ async fn open_device(
         .await
         .map_err(|err| err.to_string())?;
     let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor::default())
+        .request_device(&wgpu::DeviceDescriptor {
+            required_limits: wgpu::Limits::default().or_worse_values_from(&adapter.limits()),
+            ..Default::default()
+        })
         .await
         .map_err(|err| err.to_string())?;
     Ok((adapter, device, queue))
