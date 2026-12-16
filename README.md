@@ -7,11 +7,11 @@
 
 > As project matures, Clover will soon be transferred to a new organisation hosting Clover and relevant works. Windows & Linux support is not fully implemented yet.
 
-Because Luau should be making your UI. See [About Clover](ABOUT.md) for more information.
+Because Luau should be making your UI. See [Documentation](./docs/index.md) for more information.
 
 ## What
 
-Clover is an opinionated, declarative and GPU-first UI runtime for Luau with a Rust-based host. Documentation will be added as the project matures.
+Clover is a UI runtime for Luau that lets you build native desktop apps.
 
 ## How
 
