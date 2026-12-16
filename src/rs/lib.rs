@@ -157,6 +157,50 @@ struct FrameStats {
     present_longest: f64,
 }
 
+fn ui_scale(window: &Window) -> f64 {
+    let zoom = if cfg!(any(target_os = "android", target_os = "ios")) { 1.15 } else { 1.0 };
+    window.scale_factor() * zoom
+}
+
+#[cfg(not(target_os = "ios"))]
+fn insets(window: &Window) -> chrome::Insets {
+    chrome::insets(window)
+}
+
+#[cfg(target_os = "ios")]
+fn insets(window: &Window) -> chrome::Insets {
+    let (Ok(safe), Ok(whole)) = (window.inner_position(), window.outer_position()) else {
+        return chrome::Insets::default();
+    };
+    let top = f64::from(safe.y - whole.y).max(0.0);
+    let height = f64::from(window.outer_size().height) - f64::from(window.inner_size().height);
+    let scale = ui_scale(window);
+    chrome::Insets {
+        top: top / scale,
+        bottom: (height - top).max(0.0) / scale,
+        ..chrome::Insets::default()
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn is_dark(window: &Window) -> bool {
+    window.theme() == Some(winit::window::Theme::Dark)
+}
+
+#[cfg(target_os = "ios")]
+fn is_dark(_window: &Window) -> bool {
+    chrome::dark_appearance()
+}
+
+#[cfg(target_os = "android")]
+fn is_dark(_window: &Window) -> bool {
+    use winit::platform::android::activity::ndk::configuration::UiModeNight;
+    ANDROID.get().is_some_and(|app| app.config().ui_mode_night() == UiModeNight::Yes)
+}
+
+#[cfg(target_os = "android")]
+static ANDROID: std::sync::OnceLock<winit::platform::android::activity::AndroidApp> = std::sync::OnceLock::new();
+
 impl FrameStats {
     fn record(&mut self, dt: f64) {
         if dt > 0.25 {
@@ -442,9 +486,9 @@ impl ApplicationHandler<UserEvent> for App {
         if self.window.is_some() {
             return;
         }
-        let attributes = Window::default_attributes()
-            .with_title("Clover")
-            .with_inner_size(LogicalSize::new(960.0, 640.0));
+        let attributes = Window::default_attributes().with_title("Clover");
+        #[cfg(not(target_os = "ios"))]
+        let attributes = attributes.with_inner_size(LogicalSize::new(960.0, 640.0));
         let transparent = self.script.requests.transparent();
         let attributes = attributes.with_transparent(transparent);
         let attributes = match self.script.requests.min_size() {
@@ -508,7 +552,7 @@ impl ApplicationHandler<UserEvent> for App {
         let scale = self
             .window
             .as_ref()
-            .map_or(1.0, |window| window.scale_factor());
+            .map_or(1.0, |window| ui_scale(window));
         match event {
             WindowEvent::ThemeChanged(_) => {
                 self.queue(Kind::Host(system::HostEvent {
@@ -757,7 +801,7 @@ impl ApplicationHandler<UserEvent> for App {
                     chrome::place_buttons(&window, shift);
                 }
                 self.apply_geometry(&window);
-                let size = window.inner_size();
+                let size = chrome::drawn_size(&window);
                 if let Some(gpu) = &mut self.gpu
                     && gpu.size() != Some((size.width.max(1), size.height.max(1)))
                 {
@@ -768,9 +812,9 @@ impl ApplicationHandler<UserEvent> for App {
                 let info = WindowInfo {
                     width: size.width,
                     height: size.height,
-                    scale: window.scale_factor(),
-                    insets: chrome::insets(&window),
-                    dark: window.theme() == Some(winit::window::Theme::Dark),
+                    scale: ui_scale(&window),
+                    insets: insets(&window),
+                    dark: is_dark(&window),
                     reduced_motion: a11y.reduced_motion,
                     a11y,
                     accent: chrome::accent_color(),
