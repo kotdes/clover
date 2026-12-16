@@ -14,6 +14,7 @@ pub struct Insets {
     pub button_center: f64,
     pub button_bottom: f64,
     pub radius: f64,
+    pub bottom: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -195,6 +196,7 @@ pub fn insets(window: &Window) -> Insets {
         button_center: content - (rect.origin.y + rect.size.height / 2.0),
         button_bottom: content - rect.origin.y,
         radius,
+        bottom: 0.0,
     }
 }
 
@@ -581,5 +583,72 @@ mod tests {
             assert!((0.0..=1.0).contains(&g));
             assert!((0.0..=1.0).contains(&b));
         }
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub fn join_scene(window: &winit::window::Window) {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::UiKit(handle) = handle.as_raw() else {
+        return;
+    };
+    unsafe {
+        let view: &AnyObject = handle.ui_view.cast().as_ref();
+        let ui_window: *mut AnyObject = msg_send![view, window];
+        let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
+        let scenes: *mut AnyObject = msg_send![app, connectedScenes];
+        let scene: *mut AnyObject = msg_send![scenes, anyObject];
+        if ui_window.is_null() || scene.is_null() {
+            eprintln!("[clover] there is no scene to show the window on");
+            return;
+        }
+        let () = msg_send![ui_window, setWindowScene: scene];
+        let () = msg_send![ui_window, makeKeyAndVisible];
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub fn register_scene_delegate() {
+    use objc2::{class, runtime::{AnyProtocol, ClassBuilder}};
+
+    let Some(mut builder) = ClassBuilder::new(c"CloverSceneDelegate", class!(UIResponder)) else {
+        return;
+    };
+    if let Some(protocol) = AnyProtocol::get(c"UIWindowSceneDelegate") {
+        builder.add_protocol(protocol);
+    }
+    builder.register();
+}
+
+pub fn drawn_size(window: &winit::window::Window) -> winit::dpi::PhysicalSize<u32> {
+    if cfg!(target_os = "ios") {
+        window.outer_size()
+    } else {
+        window.inner_size()
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub fn application_state() -> isize {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
+        msg_send![app, applicationState]
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub fn dark_appearance() -> bool {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    unsafe {
+        let screen: *mut AnyObject = msg_send![class!(UIScreen), mainScreen];
+        let traits: *mut AnyObject = msg_send![screen, traitCollection];
+        let style: isize = msg_send![traits, userInterfaceStyle];
+        style == 2
     }
 }

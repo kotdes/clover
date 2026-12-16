@@ -8,6 +8,7 @@ use std::{
 };
 
 use mlua::{Lua, Table};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use rfd::{AsyncFileDialog, AsyncMessageDialog, MessageButtons, MessageDialogResult, MessageLevel};
 use winit::{event_loop::EventLoopProxy, window::Window};
 
@@ -117,6 +118,7 @@ impl System {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn paths_event(id: u64, paths: Option<Vec<std::path::PathBuf>>) -> HostEvent {
     HostEvent {
         name: "Dialog".into(),
@@ -131,6 +133,7 @@ fn paths_event(id: u64, paths: Option<Vec<std::path::PathBuf>>) -> HostEvent {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn file_dialog(options: &Table, parent: Option<&Arc<Window>>) -> mlua::Result<AsyncFileDialog> {
     let mut dialog = AsyncFileDialog::new();
     if let Some(title) = options.get::<Option<String>>("Title")? {
@@ -198,6 +201,37 @@ pub fn register(lua: &Lua, clover: &Table, system: &System) -> mlua::Result<()> 
             })?,
         )?;
     }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    register_dialogs(lua, clover, system)?;
+
+    if std::env::var_os("CLOVER_TEST_HOST").is_some() {
+        let proxy = system.proxy.clone();
+        let host = system.clone();
+        let test = lua.create_table()?;
+        test.set(
+            "echo",
+            lua.create_function(move |_, (text, milliseconds): (String, u64)| {
+                let proxy = proxy.clone();
+                let id = host.id();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(milliseconds));
+                    let _ = proxy.send_event(UserEvent::Host(HostEvent {
+                        name: "Echo".into(),
+                        id,
+                        text: Some(text),
+                        ..HostEvent::default()
+                    }));
+                });
+                Ok(id)
+            })?,
+        )?;
+        clover.set("testHost", test)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn register_dialogs(lua: &Lua, clover: &Table, system: &System) -> mlua::Result<()> {
     let dialogs = lua.create_table()?;
 
     let host = system.clone();
@@ -333,29 +367,5 @@ pub fn register(lua: &Lua, clover: &Table, system: &System) -> mlua::Result<()> 
     )?;
 
     clover.set("dialogs", dialogs)?;
-
-    if std::env::var_os("CLOVER_TEST_HOST").is_some() {
-        let proxy = system.proxy.clone();
-        let host = system.clone();
-        let test = lua.create_table()?;
-        test.set(
-            "echo",
-            lua.create_function(move |_, (text, milliseconds): (String, u64)| {
-                let proxy = proxy.clone();
-                let id = host.id();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(milliseconds));
-                    let _ = proxy.send_event(UserEvent::Host(HostEvent {
-                        name: "Echo".into(),
-                        id,
-                        text: Some(text),
-                        ..HostEvent::default()
-                    }));
-                });
-                Ok(id)
-            })?,
-        )?;
-        clover.set("testHost", test)?;
-    }
     Ok(())
 }

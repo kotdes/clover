@@ -283,6 +283,7 @@ function App.mount(
 				or current.ButtonCenter ~= measured.ButtonCenter
 				or current.ButtonBottom ~= measured.ButtonBottom
 				or current.Radius ~= measured.Radius
+				or current.Bottom ~= measured.Bottom
 			then
 				insets:set({
 					Top = measured.Top,
@@ -290,6 +291,7 @@ function App.mount(
 					ButtonCenter = measured.ButtonCenter,
 					ButtonBottom = measured.ButtonBottom,
 					Radius = measured.Radius,
+					Bottom = measured.Bottom,
 				})
 			end
 		end

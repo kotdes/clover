@@ -5,6 +5,8 @@
   </picture>
 </h1>
 
+> This (ios-android-patch) is an **EXPERIMENTAL** branch aimed at bringing iOS and Android parity to Clover. While building iOS and Android targets from desktop apps using this branch is currently working and has been tested with real devices, it does not guarantee a production-ready mobile release. Expect missing features, bugs, and poor performance.
+
 > As project matures, Clover will soon be transferred to a new organisation hosting Clover and relevant works. Windows & Linux support is not fully implemented yet.
 
 Because Luau should be making your UI. See [About Clover](ABOUT.md) for more information.

@@ -12,6 +12,8 @@ use crate::{atlas::Atlas, drawlist::DrawList, fonts::Fonts, images::Images, rend
 const SNAPSHOT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub struct Gpu {
+    #[cfg(target_os = "android")]
+    instance: wgpu::Instance,
     device: wgpu::Device,
     queue: wgpu::Queue,
     target: Option<Target>,
@@ -39,7 +41,10 @@ async fn open_device(
         .await
         .map_err(|err| err.to_string())?;
     let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor::default())
+        .request_device(&wgpu::DeviceDescriptor {
+            required_limits: wgpu::Limits::default().or_worse_values_from(&adapter.limits()),
+            ..Default::default()
+        })
         .await
         .map_err(|err| err.to_string())?;
     Ok((adapter, device, queue))
@@ -57,7 +62,7 @@ impl Gpu {
             .create_surface(window.clone())
             .map_err(|err| err.to_string())?;
         let (adapter, device, queue) = pollster::block_on(open_device(&instance, Some(&surface)))?;
-        let size = window.inner_size();
+        let size = crate::platform::chrome::drawn_size(&window);
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or("surface is not supported by the adapter")?;
@@ -85,6 +90,8 @@ impl Gpu {
         surface.configure(&device, &config);
         let atlas = Atlas::new(&device);
         Ok(Self {
+            #[cfg(target_os = "android")]
+            instance,
             device,
             queue,
             target: Some(Target { surface, config }),
@@ -104,6 +111,8 @@ impl Gpu {
         let (_, device, queue) = pollster::block_on(open_device(&instance, None))?;
         let atlas = Atlas::new(&device);
         Ok(Self {
+            #[cfg(target_os = "android")]
+            instance,
             device,
             queue,
             target: None,
@@ -113,6 +122,29 @@ impl Gpu {
             images,
             warned: BTreeSet::new(),
         })
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn detach(&mut self) -> Option<wgpu::SurfaceConfiguration> {
+        self.target.take().map(|target| target.config)
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn attach(
+        &mut self,
+        window: Arc<Window>,
+        mut config: wgpu::SurfaceConfiguration,
+    ) -> Result<(), String> {
+        let size = window.inner_size();
+        let surface = self
+            .instance
+            .create_surface(window)
+            .map_err(|err| err.to_string())?;
+        config.width = size.width.max(1);
+        config.height = size.height.max(1);
+        surface.configure(&self.device, &config);
+        self.target = Some(Target { surface, config });
+        Ok(())
     }
 
     pub fn size(&self) -> Option<(u32, u32)> {

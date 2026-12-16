@@ -1,5 +1,6 @@
 local Events = require("./events")
 local Graph = require("../state/graph")
+local Frames = require("./frames")
 
 local DOUBLE_CLICK_TIME = 0.4
 local DOUBLE_CLICK_DISTANCE = 5
@@ -588,6 +589,104 @@ function Input.new(scene: any): any
 		)
 	end
 
+	local TOUCH_SLOP = 8
+	local LONG_PRESS = 0.5
+	local FLING_SPEED = 80
+
+	local function fireAt(manager: any, kind: string, x: number, y: number, fields: { [string]: any })
+		manager.pointerX, manager.pointerY = x, y
+		local target = manager:hitTest(x, y)
+		if target then
+			fire(manager, kind, chainOf(target), fields)
+		end
+	end
+
+	local function canDrag(manager: any, x: number, y: number): boolean
+		local target = manager:hitTest(x, y)
+		for _, item in if target then chainOf(target) else {} do
+			local handlers = item.element.Handlers
+			if handlers.PointerMove or handlers.MouseMoved then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function press(manager: any, x: number, y: number, button: number, time: number)
+		onMove(manager, { X = x, Y = y, Time = time })
+		onDown(manager, { X = x, Y = y, Button = button, Time = time })
+	end
+
+	local function release(manager: any, x: number, y: number, button: number, time: number)
+		onUp(manager, { X = x, Y = y, Button = button, Time = time })
+	end
+
+	local function onTouch(manager: any, event: any)
+		local x, y, time = event.X, event.Y, event.Time or 0
+		if event.Phase == "Start" then
+			local started = { X = x, Y = y, LastX = x, LastY = y, Time = time, LastTime = time, Speed = 0 }
+			manager.touch = started
+			fireAt(manager, "Fling", x, y, { DeltaY = 0, Time = time })
+			Frames.after(LONG_PRESS, function()
+				if manager.touch == started and started.Mode == nil then
+					started.Mode = "held"
+					local at = time + LONG_PRESS
+					press(manager, x, y, 2, at)
+					release(manager, x, y, 2, at)
+				end
+			end)
+			return
+		end
+		local touch = manager.touch
+		if touch == nil then
+			return
+		end
+
+		if event.Phase == "Move" then
+			local dx, dy = x - touch.X, y - touch.Y
+			if touch.Mode == nil and dx * dx + dy * dy >= TOUCH_SLOP * TOUCH_SLOP then
+				if math.abs(dx) > math.abs(dy) and canDrag(manager, touch.X, touch.Y) then
+					touch.Mode = "drag"
+					press(manager, touch.X, touch.Y, 1, time)
+				else
+					touch.Mode = "scroll"
+				end
+			end
+			if touch.Mode == "drag" then
+				onMove(manager, { X = x, Y = y, Time = time })
+			elseif touch.Mode == "scroll" then
+				local moved = touch.LastY - y
+				fireAt(manager, "Scroll", touch.X, touch.Y, {
+					DeltaX = touch.LastX - x,
+					DeltaY = moved,
+					Unit = "Touch",
+					Time = time,
+				})
+				local elapsed = time - touch.LastTime
+				if elapsed > 0 then
+					touch.Speed = touch.Speed * 0.3 + moved / elapsed * 0.7
+				end
+				touch.LastX, touch.LastY, touch.LastTime = x, y, time
+			end
+			return
+		end
+
+		manager.touch = nil
+		local cancelled = event.Phase == "Cancel"
+		if touch.Mode == "drag" then
+			release(manager, x, y, 1, time)
+		elseif touch.Mode == "scroll" then
+			if not cancelled and time - touch.LastTime < 0.1 and math.abs(touch.Speed) > FLING_SPEED then
+				fireAt(manager, "Fling", touch.X, touch.Y, { DeltaY = touch.Speed, Time = time })
+			end
+		elseif touch.Mode == nil and not cancelled then
+			local button = if time - touch.Time >= LONG_PRESS then 2 else 1
+			press(manager, x, y, button, time)
+			release(manager, x, y, button, time)
+		end
+		onLeave(manager, { Time = time })
+	end
+
 	local function onPinch(manager: any, event: any)
 		if event.X then
 			manager.pointerX, manager.pointerY = event.X, event.Y
@@ -690,6 +789,8 @@ function Input.new(scene: any): any
 				onLeave(manager, event)
 			elseif kind == "Scroll" then
 				onScroll(manager, event)
+			elseif kind == "Touch" then
+				onTouch(manager, event)
 			elseif kind == "Pinch" then
 				onPinch(manager, event)
 			elseif kind == "KeyDown" or kind == "KeyUp" then

@@ -16,17 +16,13 @@ name = "clover"
 path = "src/rs/main.rs"
 
 [dependencies]
-arboard = "3.7.0"
 clover-core = { path = "core" }
 bytemuck = { version = "1.25.2", features = ["derive"] }
 fontdb = "0.24.0"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
-mlua = { version = "0.12.2", features = ["luau", "luau-jit"] }
-muda = "0.21.2"
 png = "0.18.1"
 pollster = "1.0.3"
 resvg = "0.50.0"
-rfd = "0.18.0"
 rustybuzz = "0.20.1"
 serde_json = "1.0.154"
 swash = "0.2.10"
@@ -36,6 +32,21 @@ unicode-general-category = "1.1.0"
 unicode-linebreak = "0.1.5"
 wgpu = "30.0.2"
 winit = "0.30.13"
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+mlua = { version = "0.12.2", features = ["luau", "luau-jit"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+mlua = { version = "0.12.2", features = ["luau"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+arboard = "3.7.0"
+muda = "0.21.2"
+rfd = "0.18.0"
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30.13", features = ["android-native-activity"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

@@ -1,13 +1,17 @@
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::str::FromStr;
 
 use mlua::{Lua, Table};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use muda::{
     CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem,
     Submenu, accelerator::Accelerator,
 };
 use winit::event_loop::EventLoopProxy;
 
-use crate::system::{HostEvent, UserEvent};
+use crate::system::UserEvent;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::system::HostEvent;
 
 #[derive(Clone, Debug)]
 pub enum Entry {
@@ -72,6 +76,7 @@ fn parse_depth(list: &Table, depth: usize) -> mlua::Result<Vec<Entry>> {
     Ok(out)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn accelerator(shortcut: &Option<String>) -> Result<Option<Accelerator>, String> {
     match shortcut {
         None => Ok(None),
@@ -81,6 +86,7 @@ fn accelerator(shortcut: &Option<String>) -> Result<Option<Accelerator>, String>
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn predefined(role: &str, title: Option<&str>) -> Result<PredefinedMenuItem, String> {
     Ok(match role {
         "About" => PredefinedMenuItem::about(title, None),
@@ -99,6 +105,7 @@ fn predefined(role: &str, title: Option<&str>) -> Result<PredefinedMenuItem, Str
     })
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn as_item(kind: &MenuItemKind) -> &dyn IsMenuItem {
     match kind {
         MenuItemKind::MenuItem(item) => item,
@@ -109,6 +116,7 @@ fn as_item(kind: &MenuItemKind) -> &dyn IsMenuItem {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn build_items(entries: &[Entry]) -> Result<Vec<MenuItemKind>, String> {
     let mut out = Vec::new();
     for entry in entries {
@@ -163,11 +171,13 @@ fn build_items(entries: &[Entry]) -> Result<Vec<MenuItemKind>, String> {
     Ok(out)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub struct Menus {
     current: Option<Menu>,
     context_menu: Option<Menu>,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl Menus {
     pub fn new(proxy: EventLoopProxy<UserEvent>) -> Self {
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
@@ -256,7 +266,30 @@ pub fn register_set(
     clover.set("menus", menus)
 }
 
-#[cfg(test)]
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub struct Menus;
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+impl Menus {
+    pub fn new(_proxy: EventLoopProxy<UserEvent>) -> Self {
+        Self
+    }
+
+    pub fn apply(&mut self, _entries: &[Entry]) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn popup(
+        &mut self,
+        _entries: &[Entry],
+        _window: &winit::window::Window,
+        _position: Option<(f64, f64)>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
 mod tests {
     use super::*;
 
