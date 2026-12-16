@@ -1,3 +1,4 @@
 # Manuals
 
-- [Get Started](./get-started)- [Essentials](./essentials)
+- [Get Started](./get-started)
+- [Essentials](./essentials)
