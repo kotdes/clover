@@ -60,7 +60,7 @@ impl Gpu {
             .create_surface(window.clone())
             .map_err(|err| err.to_string())?;
         let (adapter, device, queue) = pollster::block_on(open_device(&instance, Some(&surface)))?;
-        let size = window.inner_size();
+        let size = crate::platform::chrome::drawn_size(&window);
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or("surface is not supported by the adapter")?;
