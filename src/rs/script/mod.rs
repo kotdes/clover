@@ -207,6 +207,13 @@ fn register_host(lua: &Lua, clover: &Table, requests: &Requests) -> mlua::Result
     )?;
     clover.set("ime", ime)?;
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    register_clipboard(lua, clover)?;
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn register_clipboard(lua: &Lua, clover: &Table) -> mlua::Result<()> {
     let clipboard = lua.create_table()?;
     clipboard.set(
         "getText",
@@ -456,8 +463,15 @@ fn register_chrome(lua: &Lua, window: &Table, requests: &Requests) -> mlua::Resu
     Ok(())
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub(crate) static LIBRARY_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
 #[allow(unexpected_cfgs)]
 fn clover_luau_dir() -> std::path::PathBuf {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    if let Some(dir) = LIBRARY_DIR.get() {
+        return dir.clone();
+    }
     if let Ok(dir) = std::env::var("CLOVER_LUAU") {
         return dir.into();
     }
@@ -579,6 +593,7 @@ pub fn exec(path: &Path) -> Result<(), String> {
     let source =
         std::fs::read(path).map_err(|err| format!("cannot read {}: {err}", path.display()))?;
     let lua = Lua::new();
+    #[cfg(not(target_os = "ios"))]
     lua.enable_jit(true);
     install_require(&lua, None).map_err(fail)?;
     let clover = lua.create_table().map_err(fail)?;
@@ -1027,6 +1042,7 @@ impl Script {
             set.insert(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
         }
         let lua = Lua::new();
+        #[cfg(not(target_os = "ios"))]
         lua.enable_jit(true);
         install_require(&lua, options.watch_paths).map_err(fail)?;
         let window = lua.create_table().map_err(fail)?;
@@ -1084,6 +1100,7 @@ impl Script {
                     .map_err(fail)?,
                 )
                 .map_err(fail)?;
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             crate::menus::register_set(
                 &lua,
                 &clover,

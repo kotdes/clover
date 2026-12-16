@@ -11,6 +11,9 @@ use std::{
 
 use mlua::{Lua, Table};
 
+#[cfg(target_os = "android")]
+pub static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
 pub fn escape_applescript(input: &str) -> String {
     input
         .replace('\\', "\\\\")
@@ -201,10 +204,12 @@ pub fn storage_path(app: &str, name: &str) -> Option<PathBuf> {
     let base = std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)?;
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "android")]
+    let base = DATA_DIR.get()?.clone();
+    #[cfg(not(any(target_os = "windows", target_os = "android")))]
     let base = {
         let home = PathBuf::from(std::env::var_os("HOME")?);
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", target_os = "ios")) {
             home.join("Library/Application Support")
         } else {
             std::env::var_os("XDG_DATA_HOME")
@@ -313,6 +318,11 @@ pub fn register(lua: &Lua, clover: &Table) -> mlua::Result<()> {
                 cmd.args(["url.dll,FileProtocolHandler", &path]);
                 spawn_detached(cmd)
             };
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let ok = {
+                let _ = path;
+                false
+            };
             Ok(ok)
         })?,
     )?;
@@ -340,6 +350,11 @@ pub fn register(lua: &Lua, clover: &Table) -> mlua::Result<()> {
                 let mut cmd = std::process::Command::new("rundll32.exe");
                 cmd.args(["url.dll,FileProtocolHandler", trimmed]);
                 spawn_detached(cmd)
+            };
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let ok = {
+                let _ = trimmed;
+                false
             };
             Ok(ok)
         })?,
