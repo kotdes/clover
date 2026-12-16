@@ -12,6 +12,8 @@ use crate::{atlas::Atlas, drawlist::DrawList, fonts::Fonts, images::Images, rend
 const SNAPSHOT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub struct Gpu {
+    #[cfg(target_os = "android")]
+    instance: wgpu::Instance,
     device: wgpu::Device,
     queue: wgpu::Queue,
     target: Option<Target>,
@@ -88,6 +90,8 @@ impl Gpu {
         surface.configure(&device, &config);
         let atlas = Atlas::new(&device);
         Ok(Self {
+            #[cfg(target_os = "android")]
+            instance,
             device,
             queue,
             target: Some(Target { surface, config }),
@@ -107,6 +111,8 @@ impl Gpu {
         let (_, device, queue) = pollster::block_on(open_device(&instance, None))?;
         let atlas = Atlas::new(&device);
         Ok(Self {
+            #[cfg(target_os = "android")]
+            instance,
             device,
             queue,
             target: None,
@@ -116,6 +122,29 @@ impl Gpu {
             images,
             warned: BTreeSet::new(),
         })
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn detach(&mut self) -> Option<wgpu::SurfaceConfiguration> {
+        self.target.take().map(|target| target.config)
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn attach(
+        &mut self,
+        window: Arc<Window>,
+        mut config: wgpu::SurfaceConfiguration,
+    ) -> Result<(), String> {
+        let size = window.inner_size();
+        let surface = self
+            .instance
+            .create_surface(window)
+            .map_err(|err| err.to_string())?;
+        config.width = size.width.max(1);
+        config.height = size.height.max(1);
+        surface.configure(&self.device, &config);
+        self.target = Some(Target { surface, config });
+        Ok(())
     }
 
     pub fn size(&self) -> Option<(u32, u32)> {
