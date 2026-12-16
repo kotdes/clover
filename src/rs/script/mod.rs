@@ -294,6 +294,7 @@ fn register_chrome(lua: &Lua, window: &Table, requests: &Requests) -> mlua::Resu
     insets.set("ButtonCenter", 0.0)?;
     insets.set("ButtonBottom", 0.0)?;
     insets.set("Radius", 0.0)?;
+    insets.set("Bottom", 0.0)?;
     window.set("Insets", insets)?;
 
     let lights = requests.lights.clone();
@@ -1221,6 +1222,7 @@ impl Script {
                 .set("ButtonBottom", window.insets.button_bottom)
                 .map_err(fail)?;
             insets.set("Radius", window.insets.radius).map_err(fail)?;
+            insets.set("Bottom", window.insets.bottom).map_err(fail)?;
         }
         let events = self.lua.create_table().map_err(fail)?;
         for (index, event) in input.iter().enumerate() {

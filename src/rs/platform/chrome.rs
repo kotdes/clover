@@ -14,6 +14,7 @@ pub struct Insets {
     pub button_center: f64,
     pub button_bottom: f64,
     pub radius: f64,
+    pub bottom: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -195,6 +196,7 @@ pub fn insets(window: &Window) -> Insets {
         button_center: content - (rect.origin.y + rect.size.height / 2.0),
         button_bottom: content - rect.origin.y,
         radius,
+        bottom: 0.0,
     }
 }
 
