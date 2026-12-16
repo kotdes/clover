@@ -100,6 +100,7 @@ struct BlurDesc {
     radii: [f32; 4],
     smoothing: f32,
     blur: f32,
+    ramp: f32,
     tint: [f32; 4],
     clip: [f32; 4],
     clip_shape: [f32; 4],
@@ -711,6 +712,7 @@ fn collect(
                     radii: clamp_radii(item.radii, item.rect[2], item.rect[3]),
                     smoothing: item.smoothing(),
                     blur: f32::from_bits(item.a).max(0.0),
+                    ramp: f32::from_bits(item.b),
                     tint: premultiplied(item.fill),
                     clip: clip_of(item, clips),
                     clip_shape,
@@ -1201,6 +1203,7 @@ impl Renderer {
                             max_y = max_y.max(py);
                         }
                         let pad = desc.blur.ceil() + 2.0;
+                        let ramp_from = if desc.ramp < 0.0 { max_y } else { min_y };
                         let x0 = (min_x - pad).clamp(0.0, fw);
                         let y0 = (min_y - pad).clamp(0.0, fh);
                         let x1 = (max_x + pad).clamp(0.0, fw);
@@ -1216,7 +1219,7 @@ impl Renderer {
                             clip: NO_CLIP,
                             params: [0.0, desc.blur, 1.0, 0.0],
                             matrix: IDENTITY,
-                            offset: NO_OFFSET,
+                            offset: [0.0, 0.0, ramp_from, desc.ramp],
                             clip_shape: [0.0; 4],
                             clip_radii: [0.0; 4],
                         });
@@ -1234,7 +1237,7 @@ impl Renderer {
                             clip: desc.clip,
                             params: [desc.smoothing, desc.blur, 0.0, 1.0],
                             matrix: desc.matrix,
-                            offset: desc.offset,
+                            offset: [desc.offset[0], desc.offset[1], ramp_from, desc.ramp],
                             clip_shape: desc.clip_shape,
                             clip_radii: desc.clip_radii,
                         });

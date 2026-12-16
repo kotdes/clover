@@ -34,6 +34,7 @@ struct Varying {
     @location(7) @interpolate(flat) params: vec4<f32>,
     @location(8) @interpolate(flat) clip_shape: vec4<f32>,
     @location(9) @interpolate(flat) clip_radii: vec4<f32>,
+    @location(10) @interpolate(flat) ramp: vec2<f32>,
 };
 
 @vertex
@@ -71,6 +72,7 @@ fn vs_main(@builtin(vertex_index) index: u32, instance: Instance) -> Varying {
     out.params = instance.params;
     out.clip_shape = instance.clip_shape;
     out.clip_radii = instance.clip_radii;
+    out.ramp = instance.offset.zw;
     return out;
 }
 
@@ -107,23 +109,24 @@ fn clip_rounded(pixel: vec2<f32>, shape: vec4<f32>, radii: vec4<f32>) -> f32 {
 @fragment
 fn fs_main(in: Varying) -> @location(0) vec4<f32> {
     let dir = in.params.zw;
-    let step_uv = dir * (in.params.y * 0.25) / globals.size;
-    let w0 = 0.227027;
-    let w1 = 0.1945946;
-    let w2 = 0.1216216;
-    let w3 = 0.054054;
-    let w4 = 0.016216;
-
+    var radius = in.params.y;
+    if in.ramp.y != 0.0 {
+        radius *= smoothstep(0.0, 1.0, (in.pixel.y - in.ramp.x) / in.ramp.y);
+    }
     let base_uv = select(in.uv, in.pixel / globals.size, dir.y > 0.5);
-    var acc = textureSample(picture, linear_sampler, base_uv) * w0;
-    acc += textureSample(picture, linear_sampler, base_uv + step_uv * 1.0) * w1;
-    acc += textureSample(picture, linear_sampler, base_uv - step_uv * 1.0) * w1;
-    acc += textureSample(picture, linear_sampler, base_uv + step_uv * 2.0) * w2;
-    acc += textureSample(picture, linear_sampler, base_uv - step_uv * 2.0) * w2;
-    acc += textureSample(picture, linear_sampler, base_uv + step_uv * 3.0) * w3;
-    acc += textureSample(picture, linear_sampler, base_uv - step_uv * 3.0) * w3;
-    acc += textureSample(picture, linear_sampler, base_uv + step_uv * 4.0) * w4;
-    acc += textureSample(picture, linear_sampler, base_uv - step_uv * 4.0) * w4;
+    let taps = clamp(i32(ceil(radius * 0.5)), 4, 24);
+    let step_uv = dir * (radius / f32(taps)) / globals.size;
+    var acc = textureSampleLevel(picture, linear_sampler, base_uv, 0.0);
+    var total = 1.0;
+    for (var i = 1; i <= taps; i++) {
+        let away = f32(i) / f32(taps);
+        let weight = exp(-2.6 * away * away);
+        let offset = step_uv * f32(i);
+        acc += (textureSampleLevel(picture, linear_sampler, base_uv + offset, 0.0)
+            + textureSampleLevel(picture, linear_sampler, base_uv - offset, 0.0)) * weight;
+        total += 2.0 * weight;
+    }
+    acc /= total;
 
     let distance = shape_distance(in.local, in.half_size, in.radii, in.params.x);
     let width = max(length(vec2<f32>(dpdx(distance), dpdy(distance))), 0.0001);

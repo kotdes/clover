@@ -148,6 +148,7 @@ export type BackdropBlurProps = {
 	Width: number,
 	Height: number,
 	Blur: number,
+	Ramp: number?,
 	Tint: number?,
 	Radii: Radii?,
 	Smoothing: number?,
@@ -529,7 +530,7 @@ function DrawList.backdropBlur(self: DrawList, props: BackdropBlurProps)
 	buffer.writef32(items, at + Item.RadiusBottomLeft, bl)
 	buffer.writeu32(items, at + Item.Clip, props.Clip or NONE)
 	buffer.writef32(items, at + Item.A, math.max(props.Blur, 0))
-	buffer.writeu32(items, at + Item.B, 0)
+	buffer.writef32(items, at + Item.B, props.Ramp or 0)
 end
 
 export type Segment = {

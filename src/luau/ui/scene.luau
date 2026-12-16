@@ -1003,6 +1003,7 @@ local function create(requested: string?)
 				Width = width * scale,
 				Height = height * scale,
 				Blur = blur * scale,
+				Ramp = (spec.BackdropBlurRamp or 0) * scale,
 				Tint = 0,
 				Radii = radii,
 				RadiiScale = scale,

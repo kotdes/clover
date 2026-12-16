@@ -175,6 +175,7 @@ local box: { [string]: string } = {
 	Gradient = "table",
 	Offset = "table",
 	BackdropBlur = "number",
+	BackdropBlurRamp = "number",
 	Layer = "boolean",
 	ZIndex = "number",
 	GridColumn = "box",
