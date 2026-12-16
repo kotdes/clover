@@ -1,6 +1,8 @@
 target/
-docs/
+_docs/
 assets/
 examples/
 scripts/
 tests/
+
+.DS_Store
