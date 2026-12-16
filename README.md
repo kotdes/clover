@@ -24,11 +24,9 @@ cargo build --release
 The binary will be located at `target/release/clover` (or `target/debug/clover` if you built without `--release`). Example usage:
 
 ```
-clover <script.luau|script.luac> [--watch] [--snapshot out.png [--software] [--size WxH] [--scale N] [--time T] [--warmup N] [--replay events.txt] | --bench N [--software] | --run]
-clover compile <source-directory> <output-directory>
+clover new
+clover main.luau --watch
 ```
-
-`compile` will export optimised `.luac` bytecode (via Luau's compiler, using optimization level 2 with debug metadata stripped) and copy non-Luau files unchanged.
 
 ## Who
 
